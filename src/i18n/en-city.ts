@@ -300,6 +300,7 @@ export const EN_CITY: Record<string, string> = {
   'Niveau {level} · {floors} salles': 'Level {level} · {floors} rooms',
   'Niveau {level} · {floors} salle': 'Level {level} · {floors} room',
   // --- Tutorial ---
+  'Montrer': 'Show me',
   'Touchez « Nouvelle salle » puis « Construire ici » : chaque salle accueille un magasin.': 'Tap “New room” then “Build here”: each room hosts a shop.',
   'Votre salle est en chantier. Dès qu’elle est finie, vous pourrez y ouvrir un magasin.': 'Your room is being built. Once it is done, you can open a shop in it.',
   'Salle prête ! Touchez-la, puis « Ouvrir un magasin », et choisissez un type de commerce.': 'Room ready! Tap it, then “Open a shop”, and pick a type of business.',

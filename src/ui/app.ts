@@ -1302,7 +1302,7 @@ export class App {
       else if (step.view && step.view !== this.volsView && !this.sheet) this.root.querySelector(`.seg [data-view="${step.view}"]`)?.classList.add('pulse');
       else if (step.target) {
         const sel = `[data-tuto="${step.target}"]`;
-        const el = this.sheet ? modal.querySelector(sel) : panel.querySelector(sel) ?? this.root.querySelector(sel);
+        const el = this.sheet ? modal.querySelector(sel) : panel.querySelector(sel) ?? this.root.querySelector(`#journal ${sel}`) ?? this.root.querySelector(sel);
         (el ?? (this.sheet ? null : panel.querySelector(`.subs [data-for~="${step.target}"]`)))?.classList.add('pulse');
       }
     }
@@ -1395,10 +1395,18 @@ export class App {
         `<div class="jmission"><b>${esc(mission.def.text)}</b>${bar(mission.progress / mission.def.goal)}` +
         `<small>${mission.progress}/${mission.def.goal} · 🎁 ${mission.def.miles} ✈️${mission.def.coins ? ` + ${mission.def.coins} 🪙` : ''}</small></div>`;
       if (mission.done) html += button({ act: 'mission', label: 'Récupérer', kind: 'main', small: true, wide: true, tuto: 'mission' });
-      else if (step) html += `<p class="jhint">💡 ${esc(step.text)}${step.tab !== 'tour' ? ` ${button({ act: 'tab', args: [step.tab, step.view], label: `Aller ${TABS.find((t) => t.id === step.tab)!.icon}`, kind: 'main', small: true })}` : ''}</p>`;
+      else if (step) html += `<p class="jhint">💡 ${esc(step.text)}${step.tab !== 'tour' ? ` ${button({ act: 'tab', args: [step.tab, step.view], label: `Aller ${TABS.find((t) => t.id === step.tab)!.icon}`, kind: 'main', small: true })}` : this.showRoom(step.target, now)}</p>`;
     } else html += '<p class="jhint">Toutes les missions sont faites, bravo !</p>';
     html += `<button class="jquests" data-act="tab" data-args='["objectifs"]'>📅 Quêtes du jour ${questsDone}/${quests.length} ›</button>`;
     return html;
+  }
+
+  /** Journal shortcut to the room the mission is about: it may be off screen or behind the journal. */
+  private showRoom(target: string | undefined, now: number): string {
+    if (!target || this.selected) return '';
+    const i = this.state.floors.findIndex((_, k) => this.floorStatus(k, now).tuto === target);
+    const uid = i < 0 ? undefined : this.roomUid(i);
+    return uid ? ` ${button({ act: 'select', args: [uid], label: 'Montrer 👀', kind: 'main', small: true, tuto: target })}` : '';
   }
 
   private rushBtn(target: G.RushTarget, now: number, tuto?: string) {
@@ -2556,9 +2564,9 @@ export class App {
     html += section(`🧑‍✈️ Recrutement · ${s.crew.length}/${G.MAX_CREW}`, 'recruit') +
       `<div class="roles">${ROLES.map((r) => `<div><span>${ROLE_INFO[r].emoji}</span><b>${ROLE_INFO[r].name}</b><small>${ROLE_INFO[r].desc}</small></div>`).join('')}</div>` +
       `<div class="col">` +
-      button({ act: 'recruit', args: ['coins'], label: '🎲 Recrue standard', sub: `${fmt(cost)} 🪙 · surtout Commun et Rare`, wide: true, tuto: 'recruit', why: full || lack(s.coins, cost, 'pièces 🪙') }) +
+      button({ act: 'recruit', args: ['coins'], label: '🎲 Recrue standard', sub: `${fmt(cost)} 🪙 · surtout Commun et Rare`, wide: true, tuto: freeAt > now ? 'recruit' : undefined, why: full || lack(s.coins, cost, 'pièces 🪙') }) +
       button({ act: 'recruit', args: ['miles'], label: '💎 Recrue premium', sub: `${PREMIUM_RECRUIT_MILES} ✈️ · Rare minimum`, kind: 'rush', wide: true, why: full || lack(s.miles, PREMIUM_RECRUIT_MILES, 'Miles ✈️') }) +
-      button({ act: 'recruit', args: ['ad'], label: '📺 Recrue gratuite', sub: freeAt > now ? `Disponible dans ${dur(freeAt - now)}` : 'Regarder une pub', kind: 'ad', wide: true, why: full || (freeAt > now ? `Revenez dans ${dur(freeAt - now)}.` : false) }) +
+      button({ act: 'recruit', args: ['ad'], label: '📺 Recrue gratuite', sub: freeAt > now ? `Disponible dans ${dur(freeAt - now)}` : 'Regarder une pub', kind: 'ad', wide: true, tuto: 'recruit', why: full || (freeAt > now ? `Revenez dans ${dur(freeAt - now)}.` : false) }) +
       `</div>`;
     return html;
   }
