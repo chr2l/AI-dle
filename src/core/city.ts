@@ -1,6 +1,5 @@
 /**
- * Flat airport ("city builder") layout — prototype, step 1 of the pivot away
- * from the tower. Pure logic: a grid of tiles where buildings are placed,
+ * Flat airport ("city builder") layout, GDD §24. Pure logic: a grid of tiles where buildings are placed,
  * moved, rotated and removed, plus the placement rules that give positions a
  * meaning (connection to the terminal, neighbours sharing an element,
  * category zones, distance to the gates, beauty auras of decorations).
@@ -351,10 +350,12 @@ export function starterLayout(shopIds: string[] = []): CityLayout {
  */
 export const isStreet = (x: number, z: number) => z % 3 === 1 || x % 5 === 0;
 const isRoomSpot = (x: number, z: number) => z % 3 === 2 && (x % 5 === 1 || x % 5 === 3);
+/** The column along the fence is kept for gates by the auto layout. */
+const gateColumn = (layout: CityLayout, x: number) => x + 2 >= layout.airsideX;
 
 /**
  * Starting airport of a game (GDD §24), 32 × 24 tiles, fence at x = 20.
- * The player owns the 3 × 3 plots around the terminal (17 room spots); the
+ * The player owns the 3 × 3 plots around the terminal (15 room spots); the
  * runway side is open. Rooms of the floors already built are placed by
  * `autoPlaceRoom` (that is how tower saves are converted).
  */
@@ -400,7 +401,7 @@ export function autoPlaceRoom(layout: CityLayout, floor: number): boolean {
   const t = terminal ? footprint(terminal) : { x: 0, z: 0, w: 0, d: 0 };
   const dist = (x: number, z: number) => Math.abs(x - t.x - 1) + Math.abs(z - t.z - 1);
   const spots: [number, number][] = [];
-  for (let z = 0; z < layout.depth - 1; z++) for (let x = 0; x < layout.airsideX - 1; x++) if (isRoomSpot(x, z)) spots.push([x, z]);
+  for (let z = 0; z < layout.depth - 1; z++) for (let x = 0; x < layout.airsideX - 1; x++) if (isRoomSpot(x, z) && !gateColumn(layout, x)) spots.push([x, z]);
   spots.sort((a, b) => dist(a[0], a[1]) - dist(b[0], b[1]));
   for (const [x, z] of spots) {
     const r = room(x, z);
@@ -436,4 +437,123 @@ export function autoPlaceRoom(layout: CityLayout, floor: number): boolean {
     }
   }
   return false;
+}
+
+const nextId = (layout: CityLayout) => `b${(layout.next = (layout.next ?? 1) + 1) - 1}`;
+const cloneLayout = (layout: CityLayout): CityLayout => ({ ...layout, items: layout.items.map((p) => ({ ...p })), plots: layout.plots && [...layout.plots] });
+
+/** Where the auto layout would put the next room, or null when the open land is full. */
+export function suggestRoom(layout: CityLayout): { x: number; z: number; rot: 0 | 1 } | null {
+  const draft = cloneLayout(layout);
+  if (!autoPlaceRoom(draft, -1)) return null;
+  const { x, z, rot } = draft.items.find((p) => p.kind === 'salle' && p.floor === -1)!;
+  return { x, z, rot };
+}
+
+const NEXT: [number, number][] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+
+/**
+ * Lays the shortest strip of `kind` tiles (corridors or taxiways) between
+ * `target` and the nearest of `hubs`, over free tiles. True when linked.
+ */
+function layPath(layout: CityLayout, target: Rect, hubs: Rect[], kind: 'couloir' | 'voie'): boolean {
+  if (hubs.some((h) => touching(h, target))) return true;
+  const free = (x: number, z: number) => canPlace(layout, { uid: '', kind, x, z, rot: 0 });
+  const key = (x: number, z: number) => x * 1000 + z;
+  const parent = new Map<number, number>();
+  const queue: [number, number][] = [];
+  const visit = (x: number, z: number, from: number) => {
+    if (parent.has(key(x, z)) || !free(x, z)) return;
+    parent.set(key(x, z), from);
+    queue.push([x, z]);
+  };
+  for (let x = target.x - 1; x <= target.x + target.w; x++)
+    for (let z = target.z - 1; z <= target.z + target.d; z++) if (touching(target, { x, z, w: 1, d: 1 })) visit(x, z, -1);
+  for (let i = 0; i < queue.length; i++) {
+    const [x, z] = queue[i];
+    if (hubs.some((h) => touching(h, { x, z, w: 1, d: 1 }))) {
+      for (let k = key(x, z); k !== -1; k = parent.get(k)!) place(layout, { uid: nextId(layout), kind, x: Math.floor(k / 1000), z: k % 1000, rot: 0 });
+      return true;
+    }
+    for (const [dx, dz] of NEXT) visit(x + dx, z + dz, key(x, z));
+  }
+  return false;
+}
+
+/** Links a room or a gate to the terminal with corridors when a free path exists. */
+export function autoLink(layout: CityLayout, uid: string): boolean {
+  const p = layout.items.find((o) => o.uid === uid);
+  if (!p) return false;
+  const linked = connected(layout);
+  if (linked.has(uid)) return true;
+  return layPath(layout, footprint(p), layout.items.filter((o) => linked.has(o.uid) && BUILDINGS[o.kind].walkable).map(footprint), 'couloir');
+}
+
+/** Puts a gate in service: corridors on one side, its stand and taxiways on the other. */
+export function completeGate(layout: CityLayout, uid: string): boolean {
+  const gate = layout.items.find((o) => o.uid === uid && o.kind === 'porte');
+  if (!gate) return false;
+  const inside = autoLink(layout, uid);
+  const r = footprint(gate);
+  let stand = layout.items.find((o) => o.kind === 'stand' && touching(footprint(o), r));
+  if (!stand)
+    for (const z of [r.z, r.z - 1, r.z + 1]) {
+      const p: Placed = { uid: nextId(layout), kind: 'stand', x: layout.airsideX, z, rot: 0 };
+      if (place(layout, p)) {
+        stand = p;
+        break;
+      }
+    }
+  if (!stand) return false;
+  const air = airsideLinked(layout);
+  if (air.has(stand.uid)) return inside;
+  return layPath(layout, footprint(stand), layout.items.filter((o) => air.has(o.uid) && o.kind !== 'stand').map(footprint), 'voie') && inside;
+}
+
+/** Best free place for one more gate: against the fence, nearest the terminal, and able to work. */
+export function suggestGate(layout: CityLayout): { x: number; z: number; rot: 0 | 1 } | null {
+  const terminal = layout.items.find((p) => p.kind === 'terminal');
+  const tz = terminal ? terminal.z + 1 : layout.depth / 2;
+  const rows = Array.from({ length: layout.depth - 1 }, (_, z) => z);
+  // The auto layout keeps corridors on rows z % 3 = 1: gates fit between them.
+  const score = (z: number) => Math.abs(z - tz) + (z % 3 === 2 ? 0 : 100);
+  rows.sort((a, b) => score(a) - score(b));
+  for (const z of rows) {
+    const p: Placed = { uid: 'draft', kind: 'porte', x: layout.airsideX - 1, z, rot: 1 };
+    if (!canPlace(layout, p)) continue;
+    const draft = cloneLayout(layout);
+    place(draft, p);
+    if (completeGate(draft, 'draft')) return { x: p.x, z, rot: 1 };
+  }
+  return null;
+}
+
+/** Adds a working gate at the suggested place. False when the fence is full. */
+export function autoPlaceGate(layout: CityLayout): boolean {
+  const spot = suggestGate(layout);
+  if (!spot) return false;
+  const uid = nextId(layout);
+  return place(layout, { uid, kind: 'porte', ...spot }) && completeGate(layout, uid);
+}
+
+/** Next plot worth buying: the nearest to the terminal that touches the land owned (`fence`: along the runway side). */
+export function suggestPlot(layout: CityLayout, fence = false): { px: number; pz: number } | null {
+  const terminal = layout.items.find((p) => p.kind === 'terminal');
+  const t = terminal ? footprint(terminal) : { x: 0, z: 0, w: 0, d: 0 };
+  let best: { px: number; pz: number } | null = null;
+  let bestScore = Infinity;
+  for (let pz = 0; pz * PLOT < layout.depth; pz++)
+    for (let px = 0; px * PLOT < layout.airsideX; px++) {
+      if (!canBuyPlot(layout, px, pz) || (fence && (px + 1) * PLOT !== layout.airsideX)) continue;
+      const score = Math.abs((px + 0.5) * PLOT - (t.x + 1.5)) + Math.abs((pz + 0.5) * PLOT - (t.z + 1.5));
+      if (score < bestScore) [best, bestScore] = [{ px, pz }, score];
+    }
+  return best;
+}
+
+/** A plot can be bought when it lies on the terminal side and touches one already owned. */
+export function canBuyPlot(city: CityLayout, px: number, pz: number): boolean {
+  if (!city.plots || city.plots.includes(plotKey(px, pz))) return false;
+  if (px < 0 || pz < 0 || (px + 1) * PLOT > city.airsideX || (pz + 1) * PLOT > city.depth) return false;
+  return [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dz]) => city.plots!.includes(plotKey(px + dx, pz + dz)));
 }

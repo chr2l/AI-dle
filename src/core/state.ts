@@ -26,7 +26,7 @@ export function defaultPlayerName(seed: number): string {
   return `${FIRST_NAMES[seed % FIRST_NAMES.length]} ${(seed % 900) + 100}`;
 }
 
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 
 export const STARTING_COINS = 300;
 export const STARTING_MILES = 10;

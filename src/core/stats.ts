@@ -1,6 +1,6 @@
 // Derived values computed from the state (never stored in the save).
 import { PASS_ID, PASS_INCOME_PCT } from './monetization';
-import { roomMultiplier } from './cityGame';
+import { openGates, roomMultiplier } from './cityGame';
 import { COUNTRY_BY_ID } from './data/countries';
 import { CREW_RARITY, TRAIT_BY_ID } from './data/crew';
 import { MODULES, MODULE_BY_ID, PLANE_BY_ID } from './data/planes';
@@ -138,7 +138,7 @@ export function openShopCount(state: GameState): number {
 // --- Lounge ------------------------------------------------------------------
 
 export function loungeCap(state: GameState): number {
-  return loungeCapacity(state.lounge.level) + decoBonuses(state).loungeCap;
+  return loungeCapacity(state.lounge.level, openGates(state)) + decoBonuses(state).loungeCap;
 }
 
 export function arrivalRate(state: GameState): number {

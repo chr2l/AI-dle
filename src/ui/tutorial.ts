@@ -29,12 +29,12 @@ export function guideStep(s: GameState, now: number): GuideStep | null {
     case 'build3':
       return building
         ? { tab: 'tour', target: 'rush-build', text: 'Le chantier avance tout seul. Attendez la fin du chrono, ou finissez-le tout de suite avec des Miles ✈️.' }
-        : { tab: 'tour', target: 'build', text: 'Montez tout en haut (🏙️) et touchez « Construire » : chaque étage accueille un magasin.' };
+        : { tab: 'tour', target: 'build', text: 'Touchez « Nouvelle salle » puis « Construire ici » : chaque salle accueille un magasin.' };
     case 'shop':
-      if (building) return { tab: 'tour', target: 'rush-build', text: 'Votre étage est en chantier. Dès qu’il est fini, vous pourrez y ouvrir un magasin.' };
-      return { tab: 'tour', target: 'open', text: 'Étage prêt ! Touchez « Ouvrir un magasin » en bas de l’écran et choisissez un type de commerce.' };
+      if (building) return { tab: 'tour', target: 'rush-build', text: 'Votre salle est en chantier. Dès qu’elle est finie, vous pourrez y ouvrir un magasin.' };
+      return { tab: 'tour', target: 'open', text: 'Salle prête ! Touchez-la, puis « Ouvrir un magasin », et choisissez un type de commerce.' };
     case 'restock':
-      return { tab: 'tour', target: 'restock', text: 'Rayons vides ! Allez sur l’étage marqué ❗ (ascenseur à droite) et commandez un produit.' };
+      return { tab: 'tour', target: 'restock', text: 'Rayons vides ! Touchez la salle marquée 📦 et commandez un produit.' };
     case 'send':
       return idle(s).length
         ? { tab: 'vols', target: 'send', text: 'Des passagers 👥 attendent dans la salle d’embarquement. Touchez « Envoyer » et choisissez une destination.' }
@@ -50,7 +50,7 @@ export function guideStep(s: GameState, now: number): GuideStep | null {
     case 'upgrade':
       return { tab: 'vols', target: 'upgrade-plane', text: 'Améliorez une caractéristique de votre avion avec le bouton ⬆️ (vitesse, places, autonomie…).' };
     case 'shopup':
-      return { tab: 'tour', target: 'upgrade-shop', text: 'Allez sur un magasin avec l’ascenseur et touchez « Améliorer » : il vendra plus vite.' };
+      return { tab: 'tour', target: 'upgrade-shop', text: 'Touchez un magasin sur le terrain, puis « Améliorer » : il vendra plus vite.' };
     case 'research':
       return s.researching
         ? { tab: 'vols', view: 'recherche', target: 'rush-research', text: 'Recherche en cours : revenez à la fin du chrono.' }
@@ -58,9 +58,9 @@ export function guideStep(s: GameState, now: number): GuideStep | null {
     case 'ring2':
       return { tab: 'vols', target: 'send', text: 'Atteignez le niveau 4 puis envoyez un avion vers Gourmandie ou Bitopia.' };
     case 'fusion':
-      return { tab: 'tour', target: 'fusion', text: 'Montez tout en haut (🏙️) et touchez « Fusion » pour obtenir le plan d’un magasin plus rare.' };
+      return { tab: 'tour', target: 'fusion', text: 'Dans l’onglet Aéroport, touchez « Fusion » pour obtenir le plan d’un magasin plus rare.' };
     case 'vip':
-      return { tab: 'tour', text: 'Quand un VIP arrive dans le hall, emmenez-le dans le pays qu’il demande avec un avion assez confortable.' };
+      return { tab: 'tour', text: 'Quand un VIP arrive au terminal, emmenez-le dans le pays qu’il demande avec un avion assez confortable.' };
     default:
       return { tab: 'tour', text: `${mission.def.text} (${mission.progress}/${mission.def.goal}).` };
   }
@@ -106,12 +106,12 @@ export const FEATURES = {
   vols: { name: 'Vols', icon: '✈️', text: 'Vos avions emmènent les passagers vers les pays : billets et ressources au retour.', when: (s: GameState) => s.missionIndex >= 3 || s.level >= 2 },
   equipe: { name: 'Équipe', icon: '👨‍✈️', text: 'Recrutez pilotes, hôtes et mécanos pour rendre vos avions meilleurs.', when: (s: GameState) => s.missionIndex >= 6 || s.level >= 3 },
   recherche: { name: 'Recherche', icon: '🔬', text: 'Dans Vols : dépensez les ressources des pays pour débloquer magasins, équipements et décorations.', when: (s: GameState) => s.missionIndex >= 10 || s.level >= 3 },
-  labo: { name: 'Laboratoire', icon: '🧪', text: 'Dans Tour : fusionnez deux magasins pour obtenir un magasin plus rare.', when: (s: GameState) => s.level >= G.FUSION_LEVEL },
+  labo: { name: 'Laboratoire', icon: '🧪', text: 'Dans Aéroport : fusionnez deux magasins pour obtenir un magasin plus rare.', when: (s: GameState) => s.level >= G.FUSION_LEVEL },
   amis: { name: 'Amis', icon: '👋', text: 'Codes ami, cadeaux, visites et classement de la semaine.', when: (s: GameState) => s.level >= 3 },
   saison: { name: 'Événements', icon: '🎉', text: 'Dans Objectifs : les événements saisonniers et leurs récompenses exclusives.', when: (s: GameState) => s.level >= 2 },
-  boites: { name: 'Boîtes de plans', icon: '🎁', text: 'Dans Tour (🏙️ vue d’ensemble) : ouvrez des boîtes pour gagner des magasins plus ou moins rares, ou pariez sur la rareté d’un magasin neuf.', when: (s: GameState) => s.level >= 2 },
+  boites: { name: 'Boîtes de plans', icon: '🎁', text: 'Dans Aéroport : ouvrez des boîtes pour gagner des magasins plus ou moins rares, ou pariez sur la rareté d’un magasin neuf.', when: (s: GameState) => s.level >= 2 },
   dex: { name: 'Dex', icon: '📖', text: 'Dans Objectifs : votre collection de magasins, VIP, avions, pays et événements, avec des Miles à chaque palier.', when: (s: GameState) => s.level >= 2 },
-  franchise: { name: 'Franchise', icon: '🌟', text: 'Dans Tour : recommencez avec des étoiles de prestige qui augmentent tous vos gains.', when: (s: GameState) => s.level >= G.FRANCHISE_LEVEL - 2 },
+  franchise: { name: 'Nouvel aéroport', icon: '🌟', text: 'Dans Aéroport : recommencez avec des étoiles de prestige qui augmentent tous vos gains.', when: (s: GameState) => s.level >= G.FRANCHISE_LEVEL - 2 },
 } as const;
 
 export type Feature = keyof typeof FEATURES;

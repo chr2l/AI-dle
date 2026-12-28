@@ -29,7 +29,7 @@ import {
   upgradeShop,
 } from '../src/core/engine';
 import { EVENT_BY_ID } from '../src/core/data/events';
-import { buildCost, flightDuration, hangarSize, maxFloors, planeUpgradeCost, recruitCost, researchCost, shopUpgradeCost, ticketIncome } from '../src/core/formulas';
+import { buildCost, flightDuration, planeUpgradeCost, recruitCost, researchCost, shopUpgradeCost, ticketIncome } from '../src/core/formulas';
 import { startFusion } from '../src/core/fusion';
 import { claimMission, update } from '../src/core/game';
 import { mulberry32 } from '../src/core/rng';
@@ -38,6 +38,8 @@ import { loungeCap, planeStats, totalShopRate } from '../src/core/stats';
 import type { Destination, GameState, StatKey } from '../src/core/types';
 import { useVip } from '../src/core/visitors';
 import { achievementViews, claimAchievement, claimDaily, claimQuest, claimQuestChest, questViews } from '../src/core/retention';
+import { PLOT, suggestGate, suggestRoom } from '../src/core/city';
+import { buyPlot, canBuyPlot, cityPlace, gateCount, gatePrice, plotPrice } from '../src/core/cityGame';
 import { canFranchise, franchise, pendingStars } from '../src/core/prestige';
 
 const DAYS = 30;
@@ -69,6 +71,21 @@ function bestDestination(state: GameState, planeUid: string, now: number): Desti
     }
   }
   return best;
+}
+
+/** Buys the plot nearest the terminal. */
+function buyBestPlot(state: GameState): boolean {
+  const city = state.city!;
+  const options: [number, number, number][] = [];
+  for (let pz = 0; pz * PLOT < city.depth; pz++)
+    for (let px = 0; px * PLOT < city.airsideX; px++) if (canBuyPlot(city, px, pz)) options.push([Math.abs(px - 4) + Math.abs(pz - 2), px, pz]);
+  options.sort((a, b) => a[0] - b[0]);
+  return options.length > 0 && buyPlot(state, options[0][1], options[0][2]).ok;
+}
+
+function buyGate(state: GameState): boolean {
+  const spot = suggestGate(state.city!);
+  return !!spot && cityPlace(state, { uid: 'new', kind: 'porte', ...spot }).ok;
 }
 
 const milesFrom: Record<string, number> = {};
@@ -124,12 +141,14 @@ function playSession(state: GameState, now: number, leaving: boolean) {
   // Spending, cheapest useful thing first, a few times.
   for (let k = 0; k < 60; k++) {
     const options: { cost: number; act: () => boolean }[] = [];
-    if (state.floors.length < maxFloors(state.level) && !state.floors.some((f) => f.buildEndsAt))
+    if (!state.floors.some((f) => f.buildEndsAt))
       options.push({ cost: buildCost(state.floors.length + 1) * 0.7, act: () => buildFloor(state, now).ok });
-    if (state.planes.length < hangarSize(state.level)) {
+    if (state.planes.length < gateCount(state)) {
       const model = [...PLANE_MODELS].reverse().find((m) => m.level <= state.level && m.price > 0);
       if (model) options.push({ cost: model.price, act: () => buyPlane(state, model.id, rng).ok });
     }
+    else if (state.planes.length < 8) options.push({ cost: gatePrice(state), act: () => buyGate(state) });
+    if (!suggestRoom(state.city!)) options.push({ cost: plotPrice(state) * 0.5, act: () => buyBestPlot(state) });
     const seats = state.planes.length * 3;
     if (state.crew.length < seats) options.push({ cost: recruitCost(state.level), act: () => recruit(state, 'coins', now, rng).ok });
     if (state.lounge.passengers >= loungeCap(state) - 1)

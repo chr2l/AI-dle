@@ -1,10 +1,11 @@
 /**
- * The flat airport inside a game (GDD §24, step 2 of the pivot): the layout
+ * The flat airport inside a game (GDD §24): the layout
  * lives in `state.city`, each room points to a shop slot (`state.floors`),
  * and a room's position sets its income multiplier in `shopRate`.
  */
 import {
-  autoPlaceRoom, BUILDINGS, canPlace, connected, footprint, gameStarterLayout, place, placeError, PLOT, plotKey, revision, roomBonus, rotate, touchLayout,
+  autoLink, autoPlaceGate, autoPlaceRoom, BUILDINGS, canBuyPlot, canPlace, completeGate, connected, footprint, gameStarterLayout, gatesInService, place, placeError,
+  PLOT, plotKey, revision, roomBonus, rotate, suggestRoom, touching, touchLayout,
   type BuildingKind, type CityLayout, type Placed, type RoomBonus, type ShopResolver,
 } from './city';
 import { SHOP_BY_ID } from './data/shops';
@@ -21,9 +22,12 @@ export function cityFromFloors(floorCount: number): CityLayout {
   return layout;
 }
 
-/** Makes sure the game has an airport and that every floor has its room if there is space. */
-export function ensureCity(state: GameState): CityLayout {
-  if (!state.city) state.city = cityFromFloors(state.floors.length);
+/** The game's airport, built from its rooms when there is none yet. */
+export const ensureCity = (state: GameState): CityLayout => (state.city ??= cityFromFloors(state.floors.length));
+
+/** Puts every room that has no place yet on the land, while there is space (on load). */
+export function fillCity(state: GameState): CityLayout {
+  if (!state.city) return ensureCity(state);
   const placed = new Set(state.city.items.filter((p) => p.kind === 'salle').map((p) => p.floor));
   for (let i = 0; i < state.floors.length; i++) if (!placed.has(i)) autoPlaceRoom(state.city, i);
   return state.city;
@@ -71,14 +75,50 @@ export function floorBonus(state: GameState, floorIndex: number): RoomBonus | nu
   return city && p ? roomBonus(city, p.uid, connected(city), roomShop(state)) : null;
 }
 
+// --- Gates: one plane each ------------------------------------------------------
+
+let gateCache: { city: CityLayout; rev: number; open: number } | null = null;
+
+/** Gates on the land, working or not: how many planes the airport can hold. */
+export const gateCount = (state: GameState) => state.city?.items.filter((p) => p.kind === 'porte').length ?? 0;
+
+/** Gates in service: how many planes can be in the air at once. */
+export function openGates(state: GameState): number {
+  const city = state.city;
+  if (!city) return 0;
+  const rev = revision(city);
+  if (!gateCache || gateCache.city !== city || gateCache.rev !== rev) gateCache = { city, rev, open: gatesInService(city).size };
+  return gateCache.open;
+}
+
+/** Old saves had a hangar: gives them the gates their fleet needs. */
+export function topUpGates(state: GameState, wanted: number) {
+  const city = ensureCity(state);
+  // Fence plots, nearest the terminal first, come with the gates they carry.
+  const px = city.airsideX / PLOT - 1;
+  const more = [2, 1, 3, 0, 4, 5].map((pz) => plotKey(px, pz)).filter((k) => city.plots && !city.plots.includes(k));
+  while (gateCount(state) < wanted) {
+    if (autoPlaceGate(city)) continue;
+    const plot = more.shift();
+    if (!plot) return;
+    city.plots!.push(plot);
+    touchLayout(city);
+  }
+}
+
 // --- Prices ------------------------------------------------------------------
 
 const DECOR_BASE: Partial<Record<BuildingKind, number>> = { arbre: 300, banc: 200, parterre: 600, fontaine: 4000 };
 /** Kinds the player may add: corridors and runway-side pieces are free, decorations cost coins. */
-export const BUILDABLE: BuildingKind[] = ['couloir', 'porte', 'arbre', 'parterre', 'banc', 'fontaine', 'voie', 'stand', 'piste'];
+export const BUILDABLE: BuildingKind[] = ['couloir', 'porte', 'arbre', 'parterre', 'banc', 'fontaine', 'voie', 'stand'];
+/** Kinds that can be taken away; the others only move. */
+export const REMOVABLE: BuildingKind[] = BUILDABLE.filter((k) => k !== 'porte');
+/** The two starting gates are free; the next ones cost ×4 each. */
+export const gatePrice = (state: GameState) => Math.round(4000 * 4 ** Math.max(0, gateCount(state) - 2));
 
 /** Price of one more decoration of this kind: ×1.25 for each one already owned. */
 export function cityPrice(state: GameState, kind: BuildingKind): number {
+  if (kind === 'porte') return gatePrice(state);
   const base = DECOR_BASE[kind];
   if (!base) return 0;
   const owned = state.city?.items.filter((p) => p.kind === kind).length ?? 0;
@@ -89,14 +129,7 @@ export function cityPrice(state: GameState, kind: BuildingKind): number {
 const boughtPlots = (city: CityLayout) => Math.max(0, (city.plots?.length ?? 9) - 9);
 
 export function plotPrice(state: GameState): number {
-  return Math.round(2000 * 3.2 ** (boughtPlots(ensureCity(state)) + 1));
-}
-
-/** A plot can be bought when it lies on the terminal side and touches one already owned. */
-export function canBuyPlot(city: CityLayout, px: number, pz: number): boolean {
-  if (!city.plots || city.plots.includes(plotKey(px, pz))) return false;
-  if (px < 0 || pz < 0 || (px + 1) * PLOT > city.airsideX || (pz + 1) * PLOT > city.depth) return false;
-  return [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dz]) => city.plots!.includes(plotKey(px + dx, pz + dz)));
+  return Math.round(4000 * 1.8 ** boughtPlots(ensureCity(state)));
 }
 
 // --- Actions -------------------------------------------------------------------
@@ -106,26 +139,36 @@ export function cityPlace(state: GameState, p: Placed): Result {
   const city = ensureCity(state);
   const existing = city.items.find((o) => o.uid === p.uid);
   if (existing && existing.kind !== p.kind) return fail('Bâtiment invalide.');
-  if (!existing && !BUILDABLE.includes(p.kind)) return fail(p.kind === 'salle' ? 'Les salles viennent des étages construits.' : 'Il n’y en a qu’un.');
+  if (!existing && !BUILDABLE.includes(p.kind)) return fail(p.kind === 'salle' ? 'Construisez une nouvelle salle depuis la vue de l’aéroport.' : 'Il n’y en a qu’un.');
   const target: Placed = existing ? { ...p, floor: existing.floor } : { ...p, uid: `b${(city.next = (city.next ?? 1) + 1) - 1}` };
   const err = placeError(city, target);
   if (err) return fail(err);
   const price = existing ? 0 : cityPrice(state, p.kind);
   if (state.coins < price) return fail('Pas assez de pièces.');
   state.coins -= price;
+  // A gate moves with its stand; a new one is laid on the other side.
+  if (existing?.kind === 'porte') {
+    const from = footprint(existing);
+    const others = city.items.filter((o) => o.kind === 'porte' && o.uid !== existing.uid).map(footprint);
+    city.items = city.items.filter((o) => o.kind !== 'stand' || !touching(footprint(o), from) || others.some((g) => touching(g, footprint(o))));
+  }
   place(city, target);
+  // The game lays what the building needs to work, when there is a free path.
+  if (target.kind === 'porte') completeGate(city, target.uid);
+  else if (target.kind === 'salle') autoLink(city, target.uid);
   return done;
 }
 
 /** Puts a room that waits (no space) on the land. */
 export function placeRoom(state: GameState, floorIndex: number, x: number, z: number, rot: 0 | 1 = 0): Result {
   const city = ensureCity(state);
-  if (!state.floors[floorIndex]) return fail('Étage inconnu.');
+  if (!state.floors[floorIndex]) return fail('Salle inconnue.');
   if (city.items.some((p) => p.kind === 'salle' && p.floor === floorIndex)) return fail('Cette salle est déjà posée.');
   const p: Placed = { uid: `b${(city.next = (city.next ?? 1) + 1) - 1}`, kind: 'salle', x, z, rot, floor: floorIndex };
   const err = placeError(city, p);
   if (err) return fail(err);
   place(city, p);
+  autoLink(city, p.uid);
   return done;
 }
 
@@ -133,12 +176,19 @@ export function cityRotate(state: GameState, uid: string): Result {
   return rotate(ensureCity(state), uid) ? done : fail('Pas la place de le tourner ici.');
 }
 
-/** Removes a building; rooms, the terminal and the tower stay (move them instead). No refund. */
+/** Coins given back for a removed decoration: half the price of the last one bought. */
+export function refund(state: GameState, kind: BuildingKind): number {
+  return DECOR_BASE[kind] ? Math.round(cityPrice(state, kind) / 1.25 / 2) : 0;
+}
+
+/** Removes a building; rooms, gates, the terminal and the tower stay (move them instead). Decorations are refunded by half. */
 export function cityRemove(state: GameState, uid: string): Result {
   const city = ensureCity(state);
   const i = city.items.findIndex((p) => p.uid === uid);
   if (i < 0) return fail('Bâtiment introuvable.');
-  if (!BUILDABLE.includes(city.items[i].kind)) return fail('Celui-ci se déplace mais ne se retire pas.');
+  const { kind } = city.items[i];
+  if (!REMOVABLE.includes(kind)) return fail('Celui-ci se déplace mais ne se retire pas.');
+  state.coins += refund(state, kind);
   city.items.splice(i, 1);
   touchLayout(city);
   return done;
@@ -156,9 +206,20 @@ export function buyPlot(state: GameState, px: number, pz: number): Result {
   return done;
 }
 
-/** Called when a floor is added: its room goes on the land right away. */
-export function onFloorAdded(state: GameState, floorIndex: number) {
-  if (state.city) autoPlaceRoom(state.city, floorIndex);
+export const LAND_FULL = 'Plus de place : achetez une parcelle ou libérez le terrain.';
+
+/** Checks that a new room fits at `spot` (or anywhere). Null when it does, else why not. */
+export function roomSpotError(state: GameState, spot?: { x: number; z: number; rot: 0 | 1 }): string | null {
+  const city = ensureCity(state);
+  if (!spot) return suggestRoom(city) ? null : LAND_FULL;
+  return placeError(city, { uid: '', kind: 'salle', ...spot });
+}
+
+/** Called when a room is built: it goes on the land right away, at `spot` or where the game suggests. */
+export function onFloorAdded(state: GameState, floorIndex: number, spot?: { x: number; z: number; rot: 0 | 1 }) {
+  const city = ensureCity(state);
+  if (spot) placeRoom(state, floorIndex, spot.x, spot.z, spot.rot);
+  else autoPlaceRoom(city, floorIndex);
 }
 
 /** Two floors swapped their shop: their rooms swap places too, so nothing moves on the land. */
@@ -171,4 +232,4 @@ export function onFloorsSwapped(state: GameState, a: number, b: number) {
   if (state.city) touchLayout(state.city);
 }
 
-export { BUILDINGS, canPlace, footprint };
+export { BUILDINGS, canBuyPlot, canPlace, footprint };

@@ -2,12 +2,11 @@
 import { RARITY_INFO } from './data/shops';
 import type { Rarity } from './types';
 
-// --- Tower (GDD §4) ----------------------------------------------------------
+// --- Rooms (GDD §4) ----------------------------------------------------------
 
-/** Cost of building floor n (1-based). */
+/** Cost of building room n (1-based). The land is the only cap (GDD §24). */
 export const buildCost = (n: number) => Math.round(150 * 1.45 ** (n - 1));
 export const buildDuration = (n: number) => Math.min(6 * 3600, 15 * n ** 1.3);
-export const maxFloors = (level: number) => 6 + 3 * level;
 
 export const MAX_SHOP_LEVEL = 20;
 export const MAX_STARS = 5;
@@ -19,7 +18,8 @@ export const TRAFFIC_BONUS = 0.1;
 export const CARNET_BONUS = 0.01;
 
 export const arrivalsPerSec = (shops: number) => 0.3 + 0.05 * shops;
-export const loungeCapacity = (loungeLevel: number) => 20 + 10 * loungeLevel;
+/** Passengers the terminal can hold: its level, and 10 more per gate in service beyond the first two. */
+export const loungeCapacity = (loungeLevel: number, gates = 2) => 20 + 10 * loungeLevel + 10 * Math.max(0, gates - 2);
 export const loungeUpgradeCost = (loungeLevel: number) => Math.round(400 * 2 ** (loungeLevel - 1));
 export const MAX_LOUNGE_LEVEL = 10;
 
@@ -28,7 +28,8 @@ export const MAX_LOUNGE_LEVEL = 10;
 export const xpToNext = (level: number) => Math.round(150 * level ** 2);
 /** Spending builds reputation (√cost / 4), so coins always turn into progression, with diminishing returns. */
 export const spendXp = (cost: number) => Math.round(Math.sqrt(cost) / 4);
-export const hangarSize = (level: number) => 2 + Math.floor(level / 3);
+/** Planes the old hangar allowed: converted saves get as many gates. */
+export const oldHangarSize = (level: number) => 2 + Math.floor(level / 3);
 export const FUSION_LEVEL = 3;
 
 // --- Planes & flights (GDD §6, §8) -----------------------------------------

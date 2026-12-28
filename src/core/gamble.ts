@@ -163,7 +163,7 @@ export function rarityBet(
   rng: Rng = Math.random,
 ): Result<{ won: boolean; defId: string; from: Rarity; to: Rarity }> {
   const view = rarityBetView(state, floorIndex);
-  if (!view) return fail('Pari impossible sur cet étage (magasin déjà en activité ou rareté maximale).');
+  if (!view) return fail('Pari impossible dans cette salle (magasin déjà en activité ou rareté maximale).');
   const shop = state.floors[floorIndex].shop!;
   const category = SHOP_BY_ID[shop.defId].category;
   let chance = view.chance;

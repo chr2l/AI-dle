@@ -37,8 +37,8 @@ export function placePlan(state: GameState, planIndex: number, floorIndex: numbe
   const defId = state.plans[planIndex];
   const floor = state.floors[floorIndex];
   if (!defId) return fail('Plan introuvable.');
-  if (!floor || floor.buildEndsAt !== undefined) return fail("Cet étage n'est pas construit.");
-  if (floor.shop) return fail('Cet étage a déjà un magasin.');
+  if (!floor || floor.buildEndsAt !== undefined) return fail("Cette salle n'est pas construite.");
+  if (floor.shop) return fail('Cette salle a déjà un magasin.');
   floor.shop = { defId, level: 1, stars: 1, stock: 0 };
   recordAlbum(state, defId);
   state.plans.splice(planIndex, 1);

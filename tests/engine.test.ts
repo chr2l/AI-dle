@@ -29,7 +29,8 @@ import { mulberry32 } from '../src/core/rng';
 import { createInitialState } from '../src/core/state';
 import { planeStats, shopPool, shopRate } from '../src/core/stats';
 import type { CrewMember, Destination, GameState } from '../src/core/types';
-import { cityPlace, ensureCity, floorBonus } from '../src/core/cityGame';
+import { touchLayout } from '../src/core/city';
+import { cityPlace, fillCity, floorBonus } from '../src/core/cityGame';
 
 const T0 = 1_800_000_000_000;
 const S = 1000;
@@ -79,12 +80,6 @@ describe('tower', () => {
     expect(state.floors[0].buildEndsAt).toBeUndefined();
     expect(state.stats.floorsBuilt).toBe(1);
     expect(state.xp).toBe(10);
-  });
-
-  it('refuses floors beyond the level cap', () => {
-    for (let i = 0; i < 9; i++) state.floors.push({});
-    state.coins = 1e9;
-    expect(buildFloor(state, T0)).toMatchObject({ ok: false });
   });
 
   it('draws a shop from the pool of the chosen category', () => {
@@ -149,7 +144,11 @@ describe('tower', () => {
     const c = builtFloorWithShop('cafe');
     const a = builtFloorWithShop('disquaire');
     const b = builtFloorWithShop('karaoke');
-    ensureCity(state); // a and b end up side by side, c alone
+    fillCity(state);
+    const at = (floor: number) => state.city!.items.find((p) => p.kind === 'salle' && p.floor === floor)!;
+    expect(cityPlace(state, { ...at(c), x: 11, z: 11 }).ok).toBe(true);
+    expect(cityPlace(state, { ...at(a), x: 12, z: 5 }).ok).toBe(true); // a and b side by side, c alone
+    expect(cityPlace(state, { ...at(b), x: 14, z: 5 }).ok).toBe(true);
     const bonus = floorBonus(state, a)!;
     expect(bonus.neighbours).toBe(1);
     const base = shopRate(state, a) / bonus.multiplier;
@@ -158,9 +157,9 @@ describe('tower', () => {
     expect(swapFloors(state, b, c).ok).toBe(true);
     expect(floorBonus(state, a)!.multiplier).toBeCloseTo(bonus.multiplier);
     expect(shopRate(state, a)).toBeCloseTo(base * bonus.multiplier);
-    // Moved away from the network, cut off from the terminal, it sells nothing.
-    const room = state.city!.items.find((p) => p.kind === 'salle' && p.floor === a)!;
-    expect(cityPlace(state, { ...room, x: 12, z: 4 }).ok).toBe(true);
+    // Cut off from the terminal, it sells nothing.
+    state.city!.items = state.city!.items.filter((p) => p.kind !== 'couloir');
+    touchLayout(state.city!);
     expect(shopRate(state, a)).toBe(0);
   });
 
@@ -194,14 +193,13 @@ describe('planes', () => {
     expect(upgradePlane(state, plane.uid, 'speed').ok).toBe(false);
   });
 
-  it('buys planes within level and hangar limits', () => {
+  it('buys planes within level and gate limits', () => {
     state.coins = 1e6;
     expect(buyPlane(state, 'libellule').ok).toBe(false); // level 3
     state.level = 3;
     expect(buyPlane(state, 'libellule', mulberry32(1)).ok).toBe(true);
     expect(state.planes).toHaveLength(2);
     expect(state.coins).toBe(1e6 - 5000);
-    expect(buyPlane(state, 'libellule').ok).toBe(true); // hangar 3 at level 3
     expect(buyPlane(state, 'libellule').ok).toBe(false);
   });
 

@@ -1,10 +1,9 @@
 /**
- * Cube art models of the flat airport (city builder prototype). One tile of
+ * Cube art models of the flat airport. One tile of
  * the layout is TILE voxels wide; each model is built at its rotated
  * footprint, its corner at the origin, standing on y = 1 (y = 0 is the ground).
  */
-import { BUILDINGS, footprint, PLOT, plotKey, shopOf, type CityLayout, type Placed, type ShopResolver } from '../../core/city';
-import { CATEGORIES } from '../../core/data/shops';
+import { footprint, PLOT, plotKey, shopOf, type BuildingKind, type CityLayout, type Placed, type ShopResolver } from '../../core/city';
 import { darken, grain, lighten, NEUTRAL_PALETTE, paletteFor, rng, toHex } from '../palette';
 import { VoxelGrid } from '../voxel';
 
@@ -12,7 +11,7 @@ export const TILE = 6;
 
 const [WALL, BLUE, DARK, ORANGE] = NEUTRAL_PALETTE.map(toHex);
 const GRASS = [0x8cc06b, 0x84b964];
-const LOCKED = [0x9a9a6a, 0x929263];
+const LOCKED = [0x93a765, 0x8c9f5f];
 const GLASS = 0x5b8fc9;
 
 const CATEGORY_COLOR: Record<string, number> = { resto: 0xf4a259, boutique: 0xe56b9f, detente: 0x7cc6a4, service: 0x6c8ebf, loisir: 0xa883d8 };
@@ -53,8 +52,31 @@ export function buildGroundModel(layout: CityLayout): VoxelGrid {
   return g;
 }
 
+/** Kinds one voxel high, drawn into the ground mesh instead of their own. */
+export const FLAT: BuildingKind[] = ['couloir', 'voie', 'stand', 'piste'];
+
+/** The land with everything flat on it (corridors, taxiways, stands, runway), as one model. */
+export function buildSurfaceModel(layout: CityLayout): VoxelGrid {
+  const g = new VoxelGrid(layout.width * TILE, 2, layout.depth * TILE);
+  g.stamp(buildGroundModel(layout), 0, 0, 0);
+  for (const p of layout.items) if (FLAT.includes(p.kind)) g.stamp(buildPlacedModel(p), p.x * TILE, 1, p.z * TILE);
+  return g;
+}
+
+/** What a room looks like besides its shop. */
+export interface RoomLook {
+  /** Scaffolding: the room is being built. */
+  site?: boolean;
+  /** Level of the shop: the building grows at 5, 10 and 15. */
+  level?: number;
+  /** Chosen wall color. */
+  wall?: string;
+}
+
+export const roomStage = (level = 1) => (level >= 15 ? 3 : level >= 10 ? 2 : level >= 5 ? 1 : 0);
+
 /** `shopFor` finds the shop of a room (its floor in a game; its shopId by default). */
-export function buildPlacedModel(p: Placed, shopFor: ShopResolver = shopOf): VoxelGrid {
+export function buildPlacedModel(p: Placed, shopFor: ShopResolver = shopOf, look: RoomLook = {}): VoxelGrid {
   const r = footprint(p);
   const W = r.w * TILE;
   const D = r.d * TILE;
@@ -63,7 +85,7 @@ export function buildPlacedModel(p: Placed, shopFor: ShopResolver = shopOf): Vox
   switch (p.kind) {
     case 'terminal': return terminal(W, D, rand);
     case 'couloir': return corridor(W, D, rand);
-    case 'salle': return room(shopFor(p), W, D, rand);
+    case 'salle': return look.site ? site(W, D, rand) : shopFor(p) ? room(shopFor(p), W, D, rand, look) : emptyRoom(W, D, rand);
     case 'porte': return gate(W, D);
     case 'piste': return runway(W, D);
     case 'voie': return taxiway(W, D, rand);
@@ -108,23 +130,49 @@ function corridor(W: number, D: number, rand: () => number): VoxelGrid {
   return g;
 }
 
-function room(shop: ReturnType<ShopResolver>, W: number, D: number, rand: () => number): VoxelGrid {
+function room(shop: ReturnType<ShopResolver>, W: number, D: number, rand: () => number, look: RoomLook): VoxelGrid {
   const [main, accent] = (shop?.colors ?? ['#cccccc', '#888888']).map(toHex);
   const pal = paletteFor(shop?.elements[0] ?? 'neutre');
-  const H = 7;
-  const g = new VoxelGrid(W, H + 3, D);
+  const stage = roomStage(look.level);
+  const H = 7 + stage * 2;
+  const g = new VoxelGrid(W, H + 5, D);
   slab(g, W, D, lighten(pal[2], 0.4), rand);
-  g.box(1, 1, 1, W - 2, H - 1, D - 2, grain(rand, lighten(main, 0.25), 0.02));
+  g.box(1, 1, 1, W - 2, H - 1, D - 2, grain(rand, look.wall ? toHex(look.wall) : lighten(main, 0.25), 0.02));
   // Shop windows on the two faces seen by the camera.
   g.box(2, 2, D - 2, W - 3, 4, D - 2, GLASS).box(W - 2, 2, 2, W - 2, 4, D - 3, GLASS);
   g.box(Math.floor(W / 2) - 1, 1, D - 2, Math.floor(W / 2), 3, D - 2, darken(main, 0.4));
   // Striped awning.
   for (let x = 1; x < W - 1; x++) g.set(x, 5, D - 1, x % 2 ? accent : 0xffffff);
   for (let z = 1; z < D - 1; z++) g.set(W - 1, 5, z, z % 2 ? accent : 0xffffff);
+  // Lit windows on the upper storeys of a grown shop.
+  if (stage) for (let k = 2; k < W - 2; k += 2) g.box(k, 6, D - 2, k, H - 2, D - 2, 0xffe9a8).box(W - 2, 6, k, W - 2, H - 2, k, 0xffe9a8);
   // Roof in the accent color, a sign in the category color.
   g.box(1, H, 1, W - 2, H, D - 2, darken(accent, 0.1));
+  if (stage >= 2) g.box(1, H, 1, W - 2, H, 1, 0xffcf3a).box(1, H, D - 2, W - 2, H, D - 2, 0xffcf3a).box(1, H, 1, 1, H, D - 2, 0xffcf3a).box(W - 2, H, 1, W - 2, H, D - 2, 0xffcf3a);
   const cat = CATEGORY_COLOR[shop?.category ?? 'resto'] ?? ORANGE;
   g.box(3, H + 1, 3, W - 4, H + 2, D - 4, cat).box(4, H + 2, 4, W - 5, H + 2, D - 5, lighten(cat, 0.4));
+  if (stage >= 3) g.box(5, H + 3, 5, W - 6, H + 4, D - 6, 0xffcf3a);
+  return g;
+}
+
+/** A finished room without a shop: bare walls and an open door. */
+function emptyRoom(W: number, D: number, rand: () => number): VoxelGrid {
+  const g = new VoxelGrid(W, 6, D);
+  slab(g, W, D, 0xd9d4c7, rand);
+  g.box(1, 1, 1, W - 2, 4, 1, WALL).box(1, 1, 1, 1, 4, D - 2, WALL).box(1, 1, D - 2, W - 2, 1, D - 2, darken(WALL, 0.1)).box(W - 2, 1, 1, W - 2, 1, D - 2, darken(WALL, 0.1));
+  g.box(1, 5, 1, W - 2, 5, 1, BLUE).box(1, 5, 1, 1, 5, D - 2, BLUE);
+  g.box(3, 1, 3, 5, 2, 5, 0xc99a5b).box(6, 1, 4, 7, 1, 6, 0xb8874a);
+  return g;
+}
+
+/** A room under construction: scaffolding, bricks and a small crane. */
+function site(W: number, D: number, rand: () => number): VoxelGrid {
+  const g = new VoxelGrid(W, 15, D);
+  slab(g, W, D, 0xb08a5a, rand);
+  for (const [x, z] of [[1, 1], [W - 2, 1], [1, D - 2], [W - 2, D - 2]]) g.box(x, 1, z, x, 7, z, ORANGE);
+  for (const y of [4, 7]) g.box(1, y, 1, W - 2, y, 1, 0xffd23f).box(1, y, D - 2, W - 2, y, D - 2, 0xffd23f).box(1, y, 1, 1, y, D - 2, 0xffd23f).box(W - 2, y, 1, W - 2, y, D - 2, 0xffd23f);
+  g.box(3, 1, 3, W - 5, 3, D - 5, 0xc9674a).box(3, 2, 3, W - 5, 2, D - 5, 0xd98066);
+  g.box(W - 4, 1, 3, W - 4, 13, 3, 0xffcf3a).box(2, 13, 3, W - 2, 13, 3, 0xffcf3a).box(3, 10, 3, 3, 12, 3, DARK).set(3, 9, 3, 0x6b6f7a);
   return g;
 }
 
@@ -241,13 +289,5 @@ export function buildGhostModel(p: Placed, ok: boolean): VoxelGrid {
   return g;
 }
 
-/** Red "!" floating over a room or gate not linked to the terminal. */
-export function buildAlertModel(): VoxelGrid {
-  const g = new VoxelGrid(3, 7, 3);
-  g.box(0, 2, 0, 2, 6, 2, 0xff4a3d).box(1, 3, 2, 1, 5, 2, 0xffffff).box(0, 0, 0, 2, 1, 2, 0xff4a3d).set(1, 0, 2, 0xffffff);
-  return g;
-}
-
-export const kindHeight = (p: Placed) => (p.kind === 'tour' ? 22 : p.kind === 'terminal' ? 13 : p.kind === 'salle' ? 10 : 6);
-export const CATEGORY_NAMES = Object.fromEntries(Object.entries(CATEGORIES).map(([k, v]) => [k, v.name]));
-export { BUILDINGS };
+/** Height above the ground where the marker of a building floats, in voxels. */
+export const kindHeight = (p: Placed) => (p.kind === 'tour' ? 24 : p.kind === 'terminal' ? 14 : p.kind === 'salle' ? 12 : FLAT.includes(p.kind) ? 3 : 8);

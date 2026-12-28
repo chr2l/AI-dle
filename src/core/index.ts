@@ -21,4 +21,7 @@ export * from './convenience';
 export * from './demo';
 export * from './profile';
 export * from './city';
-export * from './cityGame';
+export {
+  buyPlot, cityFromFloors, cityPlace, cityPrice, cityRemove, cityRotate, ensureCity, floorBonus, gateCount, gatePrice, openGates, placeRoom, plotPrice, refund,
+  REMOVABLE, roomMultiplier, roomMultipliers, roomShop, unplacedFloors,
+} from './cityGame';

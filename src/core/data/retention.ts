@@ -72,7 +72,7 @@ const tiers = (
 const countryShops = SHOPS.filter((d) => !d.fusionOnly).length;
 
 export const ACHIEVEMENTS: AchievementDef[] = [
-  ...tiers('floors', 'Construire {n} étages', [10, 25, 50, 100], (s) => s.stats.floorsBuilt, [5, 10, 20, 40]),
+  ...tiers('floors', 'Construire {n} salles', [10, 25, 50, 100], (s) => s.stats.floorsBuilt, [5, 10, 20, 40]),
   ...tiers('flights', 'Effectuer {n} vols', [100, 1000, 10000, 50000], (s) => s.stats.flightsCollected, [5, 10, 20, 40]),
   ...tiers('coins', 'Gagner {n} pièces', [1e6, 1e8, 1e10, 1e12], (s) => s.stats.totalCoins, [5, 10, 20, 40]),
   ...tiers('carnet', 'Servir {n} VIP différents', [5, 10, 16], (s) => Object.keys(s.carnet).length, [10, 20, 50]),
@@ -80,7 +80,7 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   ...tiers('countries', 'Visiter {n} pays', [2, 4, 6, COUNTRIES.length], (s) => s.discovered.length, [3, 5, 10, 20]),
   ...tiers('research', 'Terminer {n} recherches', [4, 16, 32], (s) => s.research.length, [5, 15, 30]),
   ...tiers('legend', 'Recruter {n} équipiers légendaires', [1, 3, 9], (s) => s.crew.filter((c) => c.rarity === 'L').length, [10, 20, 40]),
-  ...tiers('franchise', 'Ouvrir {n} franchises', [1, 3, 10, 25], (s) => s.prestige.count, [20, 40, 80, 150]),
+  ...tiers('franchise', 'Ouvrir {n} nouveaux aéroports', [1, 3, 10, 25], (s) => s.prestige.count, [20, 40, 80, 150]),
   ...tiers('friends', 'Avoir {n} amis', [1, 5, 20], (s) => s.social.friends.length, [5, 10, 20]),
   ...tiers('gifts', 'Envoyer {n} cadeaux', [10, 100, 1000], (s) => s.stats.giftsSent, [5, 15, 40]),
   ...tiers('seasons', 'Gagner {n} trophées saisonniers', [1, 5, 9], (s) => s.season.trophies.length, [10, 30, 80]),

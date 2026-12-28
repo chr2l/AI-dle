@@ -10,7 +10,7 @@ export function pendingStars(state: GameState): number {
 }
 
 export function canFranchise(state: GameState): Result<number> {
-  if (state.level < FRANCHISE_LEVEL) return { ok: false, error: `La Franchise se débloque au niveau ${FRANCHISE_LEVEL}.` };
+  if (state.level < FRANCHISE_LEVEL) return { ok: false, error: `Le nouvel aéroport se débloque au niveau ${FRANCHISE_LEVEL}.` };
   const stars = pendingStars(state);
   if (stars < 1) return { ok: false, error: 'Pas encore assez de pièces gagnées pour une nouvelle étoile.' };
   return { ok: true, value: stars };

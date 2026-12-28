@@ -127,7 +127,7 @@ export function guidePassenger(state: GameState, floor: number, now: number, rng
   const guide = state.guide;
   if (!guide || guide.expiresAt <= now) return fail('Aucun passager à guider.');
   delete state.guide;
-  if (floor !== guide.floor) return fail('Mauvais étage, le passager est reparti vexé.');
+  if (floor !== guide.floor) return fail('Mauvaise salle, le passager est reparti vexé.');
   const coins = guideTip(guide.floor);
   const miles = rng() < GUIDE_MILE_CHANCE ? 1 : 0;
   state.coins += coins;

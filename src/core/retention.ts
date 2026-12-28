@@ -149,7 +149,7 @@ export function plannedNotifications(state: GameState, now: number): PlannedNoti
   if (emptyAt < Infinity) out.push({ id: 'stock', at: emptyAt, text: '🛍️ Un rayon est vide : vos clients attendent !' });
 
   const build = state.floors.find((f) => f.buildEndsAt !== undefined)?.buildEndsAt;
-  if (build && build > now) out.push({ id: 'build', at: build, text: '🏗️ Votre nouvel étage est prêt.' });
+  if (build && build > now) out.push({ id: 'build', at: build, text: '🏗️ Votre nouvelle salle est prête.' });
   if (state.researching && state.researching.endsAt > now) out.push({ id: 'research', at: state.researching.endsAt, text: '🔬 Recherche terminée !' });
 
   const recruitAt = state.cooldowns.free_recruit ?? 0;

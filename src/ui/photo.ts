@@ -54,7 +54,7 @@ export async function framePhoto(view: string, caption: PhotoCaption): Promise<s
   g.fillText(caption.name, 48, H - 130);
   g.fillStyle = '#f6f4ff';
   g.font = '700 40px "Nunito", sans-serif';
-  g.fillText(t(caption.floors > 1 ? 'Niveau {level} · {floors} étages' : 'Niveau {level} · {floors} étage', { level: caption.level, floors: caption.floors }), 48, H - 70);
+  g.fillText(t(caption.floors > 1 ? 'Niveau {level} · {floors} salles' : 'Niveau {level} · {floors} salle', { level: caption.level, floors: caption.floors }), 48, H - 70);
   g.textAlign = 'right';
   g.fillStyle = '#c3c0ea';
   g.font = '56px "Lilita One", "Nunito", sans-serif';

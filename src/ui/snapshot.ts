@@ -9,7 +9,7 @@ import { buildFloorModel } from '../render/models/floor';
 import { buildPlaneModel } from '../render/models/plane';
 import { buildFigure, buildVipModel, GUIDE_LOOK, VIP_LOOKS } from '../render/models/vip';
 import { PixelRenderer } from '../render/pixelRenderer';
-import { meshFromGrid } from '../render/tower';
+import { meshFromGrid } from '../render/meshes';
 import type { VoxelGrid } from '../render/voxel';
 
 const cache = new Map<string, string>();
