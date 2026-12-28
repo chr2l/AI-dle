@@ -5,7 +5,7 @@ import { COUNTRIES, COUNTRY_BY_ID, RING_LEVELS } from './data/countries';
 import { CREW_RARITY, FIRST_NAMES, LAST_NAMES, PREMIUM_RECRUIT_MILES, RECRUIT_ODDS, ROLES, TRAITS } from './data/crew';
 import { EVENTS, EVENT_BY_ID, SEASON_EVENTS, type EventDef } from './data/events';
 import { activeSeason, addSeasonPoints, seasonFlightPoints } from './calendar';
-import { MAX_STAT_LEVEL, MODULE_BY_ID, PLANE_BY_ID, PLANE_COLORS } from './data/planes';
+import { MAX_STAT_LEVEL, MODULE_BY_ID, PLANE_BY_ID } from './data/planes';
 import { TECHS, TECH_BY_ID } from './data/research';
 import { RARITY_INFO, RESTOCK_TIERS, SHOP_BY_ID, WALL_COLORS } from './data/shops';
 import { VIPS } from './data/vips';
@@ -48,7 +48,6 @@ import {
 } from './formulas';
 import { type Rng, hashString, pick, pickWeighted, uid } from './rng';
 import { featuredMult } from './destinations';
-import { newPlane } from './state';
 import {
   affinityCount,
   arrivalRate,
@@ -58,6 +57,7 @@ import {
   crewOf,
   crewXpBonus,
   eventBonus,
+  homeBonus,
   loungeCap,
   planeStats,
   repairBonus,
@@ -81,7 +81,8 @@ import type {
   VipResult,
 } from './types';
 
-import { gateCount, onFloorAdded, onFloorsSwapped, openGates, roomSpotError } from './cityGame';
+import { onFloorAdded, onFloorsSwapped, openGates, roomSpotError, runwayLength, terrainOf } from './cityGame';
+import { addPlane, rollParts } from './fleet';
 
 export type Result<T = void> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -127,6 +128,8 @@ export interface TickResult {
   seconds: number;
   coins: number;
   flightsLanded: number;
+  /** Model of the plane the workshop just delivered. */
+  crossed?: string;
   /** « ×2 gains hors ligne » already used. */
   doubled?: boolean;
 }
@@ -218,13 +221,16 @@ export function doubleOffline(state: GameState, offline: TickResult): Result {
 // Rooms and shops (one `floor` = one room of the airport)
 // =============================================================================
 
+/** Price of the next room (some lands make it cheaper). */
+export const roomCost = (state: GameState) => Math.round(buildCost(state.floors.length + 1) * (1 + (terrainOf(state).roomCostPct ?? 0)));
+
 /** Builds a room at `spot` (or where the game suggests). The land is the only limit. */
 export function buildFloor(state: GameState, now: number, spot?: { x: number; z: number; rot: 0 | 1 }): Result {
   const n = state.floors.length + 1;
   if (state.floors.some((f) => f.buildEndsAt !== undefined)) return fail('Une salle est déjà en construction.');
   const spotError = roomSpotError(state, spot);
   if (spotError) return fail(spotError);
-  const cost = buildCost(n);
+  const cost = roomCost(state);
   if (state.coins < cost) return fail('Pas assez de pièces.');
   state.coins -= cost;
   state.floors.push({ buildEndsAt: now + buildDuration(n) * 1000 });
@@ -380,16 +386,16 @@ function isIdle(plane: PlaneState): boolean {
   return !plane.flight;
 }
 
+/** Buys a plane: it takes a free gate, or goes to the museum when there is none. */
 export function buyPlane(state: GameState, modelId: string, rng: Rng = Math.random): Result<PlaneState> {
   const model = PLANE_BY_ID[modelId];
   if (!model) return fail('Modèle inconnu.');
+  if (model.source !== 'concession') return fail('Cet avion ne se vend pas.');
   if (state.level < model.level) return fail(`Disponible au niveau ${model.level}.`);
-  if (state.planes.length >= gateCount(state)) return fail('Toutes vos portes ont déjà un avion : construisez une porte.');
+  if (model.elements.some((e) => !state.discovered.includes(e))) return fail('Découvrez d’abord ce pays.');
   if (state.coins < model.price) return fail('Pas assez de pièces.');
   state.coins -= model.price;
-  const count = state.planes.filter((p) => p.modelId === modelId).length + 1;
-  const plane = newPlane(uid('plane', rng), modelId, `${model.name} ${count}`, pick(rng, PLANE_COLORS));
-  state.planes.push(plane);
+  const plane = addPlane(state, modelId, uid('plane', rng));
   state.stats.planesBought++;
   addXp(state, spendXp(model.price));
   return ok(plane);
@@ -566,6 +572,7 @@ export function canFly(state: GameState, plane: PlaneState, dest: Destination): 
   if (!isIdle(plane)) return fail("L'avion est déjà en vol.");
   if (plane.damaged) return fail("L'avion est endommagé.");
   if (unlockedRing(state) < ringOf(dest.countryId)) return fail('Destination pas encore accessible.');
+  if (PLANE_BY_ID[plane.modelId].runway > runwayLength(state)) return fail('Piste trop courte pour cet avion : rallongez-la.');
   if (planeStats(state, plane).range < dest.distance) return fail('Autonomie insuffisante.');
   if (state.planes.filter((p) => p.flight).length >= openGates(state)) return fail('Aucune porte en service libre : reliez vos portes au terminal et à la piste.');
   return done;
@@ -673,7 +680,7 @@ export function collectFlight(state: GameState, planeUid: string, now: number, r
   const ring = ringOf(dest.countryId);
   const stats = planeStats(state, plane);
   const mod = MODIFIER_INFO[dest.modifier];
-  const affinity = 1 + AFFINITY_BONUS * affinityCount(state, plane, dest.countryId);
+  const affinity = (1 + AFFINITY_BONUS * affinityCount(state, plane, dest.countryId)) * (1 + homeBonus(plane, dest.countryId));
 
   const report: FlightReport = {
     id: uid('report', rng),
@@ -735,6 +742,9 @@ export function collectFlight(state: GameState, planeUid: string, now: number, r
     else if (event.kind === 'malus' && rng() < stats.reliability * AVOID_PER_RELIABILITY) report.event.avoided = true;
     else report.event.outcome = event.outcome;
   }
+
+  report.parts = rollParts(plane, dest.countryId, flightDuration(dest.distance, stats.speed), rng);
+  if (report.parts) state.parts[report.parts.modelId] = (state.parts[report.parts.modelId] ?? 0) + report.parts.n;
 
   delete plane.flight;
   state.stats.flightsCollected++;

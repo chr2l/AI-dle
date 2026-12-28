@@ -17,7 +17,8 @@ describe('gates replace the hangar', () => {
     expect(gateCount(s)).toBe(2);
     expect(openGates(s)).toBe(2);
     expect(buyPlane(s, 'libellule').ok).toBe(true);
-    expect(buyPlane(s, 'libellule').ok).toBe(false);
+    expect(buyPlane(s, 'libellule').ok).toBe(true);
+    expect([s.planes.length, s.museum.length]).toEqual([2, 1]); // no gate: on show at the museum
     const cap = loungeCap(s);
     const before = s.coins;
     const price = gatePrice(s);

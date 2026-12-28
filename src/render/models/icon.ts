@@ -38,7 +38,7 @@ export function buildIconTowerModel(): VoxelGrid {
 
 const ICON_PLANE: PlaneModel = {
   id: 'icone', name: 'Icône', speed: 0, capacity: 0, range: 0, comfort: 0, reliability: 0,
-  slots: 0, price: 0, level: 0, shape: { length: 5, wingspan: 7, engines: 2, body: 1 }, color: '#ffd23f',
+  slots: 0, price: 0, level: 0, rarity: 'C', elements: [], source: 'concession', runway: 12, shape: { length: 5, wingspan: 7, engines: 2, body: 1 }, color: '#ffd23f',
 };
 
 export function buildIconPlaneModel(): VoxelGrid {

@@ -152,6 +152,8 @@ export function plannedNotifications(state: GameState, now: number): PlannedNoti
   if (build && build > now) out.push({ id: 'build', at: build, text: '🏗️ Votre nouvelle salle est prête.' });
   if (state.researching && state.researching.endsAt > now) out.push({ id: 'research', at: state.researching.endsAt, text: '🔬 Recherche terminée !' });
 
+  if (state.workshop && state.workshop.endsAt > now) out.push({ id: 'research', at: state.workshop.endsAt, text: '🛠️ L’atelier a terminé votre nouvel avion !' });
+
   const recruitAt = state.cooldowns.free_recruit ?? 0;
   if (recruitAt > now) out.push({ id: 'recruit', at: recruitAt, text: '🧑‍✈️ Un recrutement gratuit vous attend à l’agence.' });
 

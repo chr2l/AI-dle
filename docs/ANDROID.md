@@ -6,7 +6,7 @@
 - En local : `npm run build && npx cap add android && npx cap sync android`, puis ouvrir `android/` dans Android Studio (JDK 21, SDK Android).
 - Le jour où il faut du code natif (notifications locales, pubs), versionner `android/` : le workflow saute alors `cap add`.
 
-L'interface de test (`src/ui/`) : vue cube art de la tour (`towerView.ts`, rendu `src/render`) au-dessus de panneaux DOM qui exposent toutes les actions du moteur (tour, vols, équipe, amis, objectifs et événement saisonnier). Le social tourne sur `MemorySocialBackend` tant qu'aucun serveur n'existe : ajouter un ami par code échoue pour l'instant.
+L'interface (`src/ui/`) : vue cube art de l'aéroport (`cityView.ts`, rendu `src/render`) au-dessus de panneaux DOM qui exposent toutes les actions du moteur (aéroport, vols, équipe, amis, objectifs et événement saisonnier). Le social tourne sur `MemorySocialBackend` tant qu'aucun serveur n'existe : ajouter un ami par code échoue pour l'instant.
 
 ## Icône
 

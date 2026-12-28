@@ -37,7 +37,7 @@ export function guideStep(s: GameState, now: number): GuideStep | null {
       return { tab: 'tour', target: 'restock', text: 'Rayons vides ! Touchez la salle marquée 📦 et commandez un produit.' };
     case 'send':
       return idle(s).length
-        ? { tab: 'vols', target: 'send', text: 'Des passagers 👥 attendent dans la salle d’embarquement. Touchez « Envoyer » et choisissez une destination.' }
+        ? { tab: 'vols', target: 'send', text: 'Des passagers 👥 attendent dans le terminal. Touchez « Envoyer » et choisissez une destination.' }
         : { tab: 'vols', text: 'Vos avions sont occupés : attendez leur retour.' };
     case 'collect':
       return landed
@@ -77,6 +77,7 @@ export function tabBadges(s: GameState, now: number): Record<Tab, number> {
   const vols =
     s.planes.filter((p) => p.flight && p.flight.endsAt <= now).length +
     s.reports.filter((r) => r.pending).length +
+    G.partsReady(s).length +
     (s.lounge.passengers >= 1 ? idle(s).length : 0);
   const freeAt = s.cooldowns.free_recruit ?? 0;
   const equipe = freeAt <= now && s.crew.length < G.MAX_CREW ? 1 : 0;

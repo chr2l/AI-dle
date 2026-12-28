@@ -72,7 +72,7 @@ describe('formulas', () => {
 describe('tower', () => {
   it('builds a floor over time and grants XP', () => {
     expect(buildFloor(state, T0).ok).toBe(true);
-    expect(state.coins).toBe(300 - 150);
+    expect(state.coins).toBe(300 - Math.round(150 * 0.85)); // rooms are cheaper on the plain
     expect(buildFloor(state, T0).ok).toBe(false); // one at a time
     tick(state, T0 + buildDuration(1) * S - 1);
     expect(state.floors[0].buildEndsAt).toBeDefined();
@@ -200,7 +200,10 @@ describe('planes', () => {
     expect(buyPlane(state, 'libellule', mulberry32(1)).ok).toBe(true);
     expect(state.planes).toHaveLength(2);
     expect(state.coins).toBe(1e6 - 5000);
-    expect(buyPlane(state, 'libellule').ok).toBe(false);
+    // No gate left: the next plane goes to the museum.
+    expect(buyPlane(state, 'libellule').ok).toBe(true);
+    expect(state.planes).toHaveLength(2);
+    expect(state.museum).toHaveLength(1);
   });
 
   it('renames a plane', () => {

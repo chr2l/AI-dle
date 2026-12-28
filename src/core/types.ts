@@ -72,6 +72,8 @@ export interface PlaneState {
   flight?: FlightState;
   damaged?: boolean;
   repairEndsAt?: number;
+  /** Country colors chosen for its stripes (its own country by default). */
+  livery?: Element;
 }
 
 export interface CrewMember {
@@ -132,6 +134,8 @@ export interface FlightReport {
   pending?: boolean;
   /** Seasonal points earned by this flight (event outcome included once settled). */
   seasonPoints?: number;
+  /** Plane parts found on the way. */
+  parts?: { modelId: string; n: number };
   /** « Double récolte » already used. */
   doubled?: boolean;
   event?: {
@@ -195,6 +199,12 @@ export interface GameState {
   guide?: { floor: number; expiresAt: number };
 
   planes: PlaneState[];
+  /** Planes on show at the museum: no gate needed, no flights. */
+  museum: PlaneState[];
+  /** Plane parts found on flights, by model. */
+  parts: Record<string, number>;
+  /** Plane being crossed at the workshop. */
+  workshop?: { modelId: string; endsAt: number };
   crew: CrewMember[];
   vips: VipState[];
   reports: FlightReport[];

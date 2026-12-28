@@ -116,7 +116,7 @@ export const EN_DATA: Record<string, string> = {
   'Perroquet clandestin': 'Stowaway parrot',
   'Un perroquet bavard s’est caché dans la soute.': 'A chatty parrot hid in the hold.',
   "L'adopter": 'Adopt it',
-  'Il devient la mascotte du hall ! +15 ⭐': 'It becomes the lobby mascot! +15 ⭐',
+  'Il devient la mascotte du terminal ! +15 ⭐': 'It becomes the lobby mascot! +15 ⭐',
   'Il a mangé tous les plateaux-repas : −15 %.': 'It ate all the meal trays: −15%.',
   'Le relâcher': 'Set it free',
   'Il revient avec des coquillages en remerciement (+30 %).': 'It comes back with seashells as thanks (+30%).',
@@ -332,7 +332,7 @@ export const EN_DATA: Record<string, string> = {
   '+30 % vitesse, −5 fiabilité': '+30% speed, −5 reliability',
 
   // --- Research ---
-  'Scène du hall': 'Lobby stage',
+  'Scène du terminal': 'Lobby stage',
   '+10 % arrivées de passagers': '+10% passenger arrivals',
   'Palmiers & hamacs': 'Palms & hammocks',
   '+5 % revenus des magasins': '+5% shop income',
@@ -341,7 +341,7 @@ export const EN_DATA: Record<string, string> = {
   'Écrans géants': 'Giant screens',
   '+8 % prix des billets': '+8% ticket prices',
   'Sculpture de glace': 'Ice sculpture',
-  '+20 places en salle d’embarquement': '+20 seats in the departure lounge',
+  '+20 places au terminal': '+20 seats in the terminal',
   "Carcasse d'avion vintage": 'Vintage plane wreck',
   '−30 % coût de réparation': '−30% repair cost',
   'Montgolfière suspendue': 'Hanging hot-air balloon',

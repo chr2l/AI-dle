@@ -1,9 +1,9 @@
 // Derived values computed from the state (never stored in the save).
 import { PASS_ID, PASS_INCOME_PCT } from './monetization';
-import { openGates, roomMultiplier } from './cityGame';
-import { COUNTRY_BY_ID } from './data/countries';
+import { cityStars, openGates, roomMultiplier, STAR_ARRIVALS, terrainOf } from './cityGame';
+import { COUNTRIES, COUNTRY_BY_ID } from './data/countries';
 import { CREW_RARITY, TRAIT_BY_ID } from './data/crew';
-import { MODULES, MODULE_BY_ID, PLANE_BY_ID } from './data/planes';
+import { MODULES, MODULE_BY_ID, PLANE_BY_ID, PLANE_MODELS } from './data/planes';
 import { DECO_BY_ID, TECH_BY_ID, type DecoDef } from './data/research';
 import { RARITY_INFO, SHOPS, SHOP_BY_ID, type ShopDef } from './data/shops';
 import {
@@ -142,7 +142,7 @@ export function loungeCap(state: GameState): number {
 }
 
 export function arrivalRate(state: GameState): number {
-  return arrivalsPerSec(openShopCount(state)) * (1 + decoBonuses(state).arrivalsPct);
+  return arrivalsPerSec(openShopCount(state)) * (1 + decoBonuses(state).arrivalsPct + STAR_ARRIVALS * (cityStars(state) - 1) + (terrainOf(state).arrivalsPct ?? 0));
 }
 
 // --- Crew --------------------------------------------------------------------
@@ -170,6 +170,26 @@ function traitSum(members: CrewMember[], key: 'speedPct' | 'coinsPct' | 'xpPct' 
   );
 }
 
+// --- Plane collection ---------------------------------------------------------
+
+/** Series of planes: one per country (its two planes and the hybrids it takes part in) and the neutral one. */
+export function planeSeries(state: GameState): { id: Element; owned: number; total: number }[] {
+  const seen = new Set([...state.dex.planes, ...state.planes.map((p) => p.modelId)]);
+  const ids: Element[] = ['neutre', ...COUNTRIES.map((c) => c.id)];
+  return ids.map((id) => {
+    const models = PLANE_MODELS.filter((m) => (id === 'neutre' ? !m.elements.length : m.elements.includes(id)));
+    return { id, owned: models.filter((m) => seen.has(m.id)).length, total: models.length };
+  });
+}
+
+/** +5 % tickets for each complete series, for good. */
+export const SERIES_BONUS = 0.05;
+export const seriesBonus = (state: GameState) => planeSeries(state).filter((s) => s.owned === s.total).length * SERIES_BONUS;
+
+/** Tickets and resources of a plane flying to a country of its own. */
+export const HOME_BONUS = 0.25;
+export const homeBonus = (plane: PlaneState, countryId: CountryId) => (PLANE_BY_ID[plane.modelId].elements.includes(countryId) ? HOME_BONUS : 0);
+
 // --- Planes ------------------------------------------------------------------
 
 export type PlaneStats = Record<StatKey, number> & { ticketPct: number };
@@ -186,7 +206,7 @@ export function planeStats(state: GameState, plane: PlaneState): PlaneStats {
     model.speed *
     (1 + UPGRADE_STEP.speed * up.speed) *
     (1 + sum('speedPct') + PILOT_SPEED_PER_POINT * crewPoints(seat(state, plane, 'pilot')) +
-      traitSum(crew, 'speedPct') + decoBonuses(state).flightSpeedPct);
+      traitSum(crew, 'speedPct') + decoBonuses(state).flightSpeedPct + (terrainOf(state).flightSpeedPct ?? 0));
   const capacity = Math.round(model.capacity * (1 + UPGRADE_STEP.capacity * up.capacity));
   const range = model.range * (1 + UPGRADE_STEP.range * up.range) * (1 + sum('rangePct'));
   const comfort =
@@ -200,7 +220,7 @@ export function planeStats(state: GameState, plane: PlaneState): PlaneStats {
         MECHANIC_RELIABILITY_PER_POINT * crewPoints(seat(state, plane, 'mechanic')),
     ),
   );
-  const ticketPct = sum('ticketPct') + traitSum(crew, 'coinsPct') + decoBonuses(state).ticketPct;
+  const ticketPct = sum('ticketPct') + traitSum(crew, 'coinsPct') + decoBonuses(state).ticketPct + seriesBonus(state) + (terrainOf(state).ticketPct ?? 0);
   return { speed, capacity, range, comfort, reliability, ticketPct };
 }
 

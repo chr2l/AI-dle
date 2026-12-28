@@ -14,16 +14,17 @@ import {
   airsideLinked, canPlace, connected, footprint, gatesInService, PLOT, revision, touching, type CityLayout, type Placed, type Rect,
 } from '../core/city';
 import { canBuyPlot, ensureCity, roomShop } from '../core/cityGame';
+import { liveryOf } from '../core/fleet';
 import { PLANE_BY_ID } from '../core/data/planes';
 import { featuredCountry } from '../core/destinations';
-import type { GameState } from '../core/types';
+import type { Element, GameState } from '../core/types';
 import { daylight, lighting, Weather, WEATHER } from '../render/daylight';
 import {
-  buildFenceModel, buildGhostModel, buildPlacedModel, buildSurfaceModel, FLAT, kindHeight, roomStage, TILE, type RoomLook,
+  buildFenceModel, buildGhostModel, buildPlacedModel, buildSurfaceModel, FLAT, kindHeight, landOf, roomStage, TILE, type RoomLook,
 } from '../render/models/city';
 import { buildPlaneModel } from '../render/models/plane';
-import { buildCarModel } from '../render/models/scenery';
-import { rng } from '../render/palette';
+import { buildCarModel, sceneryTheme } from '../render/models/scenery';
+import { paletteFor, rng } from '../render/palette';
 import { PixelRenderer, voxelMaterial } from '../render/pixelRenderer';
 import { meshFromGrid } from '../render/meshes';
 import { buildGeometry, VoxelGrid } from '../render/voxel';
@@ -179,6 +180,12 @@ function walkerGeometry(shirt: number, skin: number): BufferGeometry {
   return buildGeometry(g);
 }
 
+/** Fixed values in turn, in place of random ones. */
+const seeded = (values: number[]) => {
+  let i = 0;
+  return () => values[i++ % values.length];
+};
+
 interface Walker {
   node: Mesh;
   from: number;
@@ -201,8 +208,9 @@ export class CityView {
   private cars: { node: Mesh; speed: number; dir: 1 | -1 }[] = [];
   private paths: { tiles: { x: number; z: number }[]; next: number[][] } = { tiles: [], next: [] };
   private outside = new MeshBasicMaterial({ color: 0x7fb35f });
+  private sand = new MeshBasicMaterial({ color: 0xf0dda0 });
   private road = new MeshBasicMaterial({ color: 0x4a4d58 });
-  private baseColors = [new Color(0x7fb35f), new Color(0x4a4d58)];
+  private baseColors = [new Color(0x7fb35f), new Color(0x4a4d58), new Color(0xf0dda0)];
   private weather = new Weather();
   private tint = new Color(1, 1, 1);
   private sky = new Color();
@@ -429,6 +437,7 @@ export class CityView {
     voxelMaterial.color.copy(this.tint);
     this.outside.color.copy(this.baseColors[0]).multiply(this.tint);
     this.road.color.copy(this.baseColors[1]).multiply(this.tint);
+    this.sand.color.copy(this.baseColors[2]).multiply(this.tint);
     this.view.render();
     voxelMaterial.color.setRGB(1, 1, 1);
     this.view.target.x -= dx;
@@ -522,7 +531,7 @@ export class CityView {
 
   /** Model cache key and look of a building. */
   private lookOf(p: Placed, state: GameState): { key: string; look: RoomLook } {
-    if (p.kind !== 'salle') return { key: `${p.kind}:${p.rot}:${p.kind === 'arbre' || p.kind === 'parterre' ? (p.x * 7 + p.z * 3) % 4 : 0}`, look: {} };
+    if (p.kind !== 'salle') return { key: `${p.kind}:${p.rot}:${p.kind === 'arbre' || p.kind === 'parterre' || p.kind === 'decor_gourmandie' ? (p.x * 7 + p.z * 3) % 4 : 0}`, look: {} };
     const floor = p.floor === undefined ? undefined : state.floors[p.floor];
     const look: RoomLook = { site: floor?.buildEndsAt !== undefined, level: floor?.shop?.level, wall: floor?.wallColor };
     return { key: `salle:${look.site ? 'site' : (floor?.shop?.defId ?? 'vide')}:${roomStage(look.level)}:${look.wall ?? ''}`, look };
@@ -609,7 +618,7 @@ export class CityView {
     const seen = new Set<string>();
     for (const p of state.planes) {
       seen.add(p.uid);
-      const modelKey = p.modelId;
+      const modelKey = `${p.modelId}:${liveryOf(p)}`;
       const old = this.planes.get(p.uid);
       if (old?.modelKey === modelKey) continue;
       if (old) this.planeLayer.remove(old.node, old.shadow);
@@ -617,7 +626,7 @@ export class CityView {
       const key = `plane:${modelKey}`;
       let g = this.geometries.get(key);
       if (!g) {
-        g = buildGeometry(buildPlaneModel(model));
+        g = buildGeometry(buildPlaneModel(model, liveryOf(p)));
         g.computeBoundingBox();
         // Center the model on its node so it turns around itself.
         const size = g.boundingBox!.getSize(new Vector3());
@@ -662,6 +671,8 @@ export class CityView {
   }
 
   private buildSurroundings(layout: CityLayout) {
+    const terrain = layout.terrain ?? 'plaine';
+    this.baseColors[0].set(landOf(layout).around);
     const old = this.world.getObjectByName('surroundings');
     if (old) this.world.remove(old);
     this.cars = [];
@@ -686,18 +697,28 @@ export class CityView {
       this.cars.push({ node, dir, speed: 14 + rand() * 8 });
       group.add(node);
     });
-    // Woods around the land.
+    // Plants of the land all around; on the island, islets in the sea.
+    const item = { plaine: null, ile: 'tropicalia', montagne: 'givrebourg', desert: 'desolande' }[terrain] as Element | null;
+    if (terrain === 'ile') this.buildShore(group, W, D);
     const trees: Matrix4[][] = [[], []];
-    for (let i = 0; i < 420; i++) {
+    for (let i = 0; i < (terrain === 'ile' || terrain === 'desert' ? 170 : 420); i++) {
       const x = -260 + rand() * (W + 520);
       const z = -260 + rand() * (D + 520);
       if (x > -10 && x < W + 4 && z > -10 && z < D + 34) continue;
       if (z > D + 6 && z < D + 34) continue;
+      // At sea, plants only grow on the beach around the airport.
+      if (terrain === 'ile' && (x < -34 || x > W + 34 || z < -34 || z > D + 60)) continue;
       const s = 0.8 + rand() * 0.9;
       trees[i % 2].push(new Matrix4().makeScale(s, s, s).setPosition(x, 0.4 - s, z));
     }
     trees.forEach((list, k) => {
-      const mesh = new InstancedMesh(buildGeometry(buildPlacedModel({ uid: `bois${k}`, kind: 'arbre', x: 0, z: 0, rot: 0 })), voxelMaterial, list.length);
+      let model = buildPlacedModel({ uid: `bois${k}`, kind: 'arbre', x: 0, z: 0, rot: 0 });
+      if (item) {
+        model = new VoxelGrid(9, 12, 9);
+        // A seed that draws a plant, not a flat pool.
+        sceneryTheme(item).item(model, 4, 1, 4, seeded([0.62, 0.35 + k * 0.4]), paletteFor(item));
+      }
+      const mesh = new InstancedMesh(buildGeometry(model), voxelMaterial, list.length);
       list.forEach((m, i) => mesh.setMatrixAt(i, m));
       mesh.frustumCulled = false;
       group.add(mesh);
@@ -705,11 +726,19 @@ export class CityView {
     this.world.add(group);
   }
 
+  /** Beach around the island, one flat step above the sea. */
+  private buildShore(group: Group, W: number, D: number) {
+    const sand = new Mesh(new PlaneGeometry(W + 80, D + 100), this.sand);
+    sand.rotation.x = -Math.PI / 2;
+    sand.position.set(W / 2, 0.45, D / 2 + 10);
+    group.add(sand);
+  }
+
   /** Light of the hour and weather of the country of the week. */
   private updateLight(now: number) {
     if (now - this.lightAt < 60_000 && this.lightAt) return;
     this.lightAt = now;
-    const { tint, sky } = lighting(daylight(new Date(now)), 0x7fb35f);
+    const { tint, sky } = lighting(daylight(new Date(now)), landOf(this.layout!).around);
     this.tint.copy(tint);
     this.sky.copy(sky);
     this.view.scene.background = this.sky;

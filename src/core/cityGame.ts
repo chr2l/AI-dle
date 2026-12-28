@@ -5,10 +5,13 @@
  */
 import {
   autoLink, autoPlaceGate, autoPlaceRoom, BUILDINGS, canBuyPlot, canPlace, completeGate, connected, footprint, gameStarterLayout, gatesInService, place, placeError,
-  PLOT, plotKey, revision, roomBonus, rotate, suggestRoom, touching, touchLayout,
+  beautyOf, inOpenLand, PLOT, plotKey, quarters, revision, roomBonus, rotate, starsFor, suggestRoom, touching, touchLayout,
   type BuildingKind, type CityLayout, type Placed, type RoomBonus, type ShopResolver,
 } from './city';
+import { COUNTRY_DECOR, DECOR_KINDS, MONUMENT_KINDS, PAINT_BY_ID } from './data/decor';
+import { TECHS } from './data/research';
 import { SHOP_BY_ID } from './data/shops';
+import { TERRAIN_BY_ID } from './data/terrains';
 import type { GameState } from './types';
 
 type Result<T = void> = { ok: true; value: T } | { ok: false; error: string };
@@ -58,9 +61,10 @@ export function roomMultipliers(state: GameState): Map<number, number> {
   if (cache && cache.city === city && cache.rev === rev && cache.shops === shops) return cache.mult;
   const linked = connected(city);
   const resolve = roomShop(state);
+  const themed = quarters(city);
   const mult = new Map<number, number>();
   for (const p of city.items)
-    if (p.kind === 'salle' && p.floor !== undefined && resolve(p)) mult.set(p.floor, roomBonus(city, p.uid, linked, resolve).multiplier);
+    if (p.kind === 'salle' && p.floor !== undefined && resolve(p)) mult.set(p.floor, roomBonus(city, p.uid, linked, resolve, themed).multiplier);
   cache = { city, rev, shops, mult };
   return mult;
 }
@@ -106,11 +110,91 @@ export function topUpGates(state: GameState, wanted: number) {
   }
 }
 
+// --- Beauty, stars and land ------------------------------------------------------
+
+let beautyCache: { city: CityLayout; rev: number; shown: number; beauty: number } | null = null;
+
+/** Different models on show, once the museum stands: 1 beauty each. */
+const museumPieces = (state: GameState, city: CityLayout) =>
+  city.items.some((p) => p.kind === 'musee') ? new Set(state.museum.map((p) => p.modelId)).size : 0;
+
+export function cityBeauty(state: GameState): number {
+  const city = state.city;
+  if (!city) return 0;
+  const rev = revision(city);
+  const shown = museumPieces(state, city);
+  if (!beautyCache || beautyCache.city !== city || beautyCache.rev !== rev || beautyCache.shown !== shown)
+    beautyCache = { city, rev, shown, beauty: beautyOf(city, shown) };
+  return beautyCache.beauty;
+}
+
+/** Airport stars, 1 to 5. Each one beyond the first: +5 % arrivals, +10 % VIP chance. */
+export const cityStars = (state: GameState) => starsFor(cityBeauty(state));
+export const STAR_ARRIVALS = 0.05;
+export const STAR_VIP = 0.1;
+
+export const terrainOf = (state: GameState) => TERRAIN_BY_ID[state.city?.terrain ?? 'plaine'];
+
+/** Paints a floor tile of the terminal side (null = back to grass). Free. */
+export function cityPaint(state: GameState, x: number, z: number, paint: string | null): Result {
+  const city = ensureCity(state);
+  if (paint !== null && !PAINT_BY_ID[paint]) return fail('Couleur inconnue.');
+  if (x < 0 || z < 0 || x >= city.airsideX || z >= city.depth) return fail('On ne peint que le côté aérogare.');
+  if (!inOpenLand(city, { x, z, w: 1, d: 1 })) return fail('Ce terrain n’est pas encore à vous : achetez la parcelle.');
+  if (city.blocked?.includes(`${x},${z}`)) return fail('Un obstacle naturel occupe cette place.');
+  const key = `${x},${z}`;
+  if ((city.paint?.[key] ?? null) === paint) return done;
+  city.paint = { ...city.paint };
+  if (paint) city.paint[key] = paint;
+  else delete city.paint[key];
+  touchLayout(city);
+  return done;
+}
+
+// --- Runway -------------------------------------------------------------------------
+
+export const RUNWAY_LENGTHS = [12, 15, 18] as const;
+const RUNWAY_PRICES: Record<number, number> = { 15: 60_000, 18: 600_000 };
+
+/** Length of the longest runway, in tiles. */
+export const runwayLength = (state: GameState) =>
+  Math.max(0, ...(state.city?.items ?? []).filter((p) => p.kind === 'piste').map((p) => p.len ?? BUILDINGS.piste.d));
+
+/** Next length and its price, or null when the runway is at its longest. */
+export function runwayUpgrade(state: GameState): { len: number; price: number } | null {
+  const len = RUNWAY_LENGTHS.find((l) => l > runwayLength(state));
+  return len ? { len, price: RUNWAY_PRICES[len] } : null;
+}
+
+/** Makes the runway `len` tiles long, sliding it along its axis if one end is stuck. */
+export function setRunway(state: GameState, len: number): Result {
+  const city = ensureCity(state);
+  const runway = city.items.find((p) => p.kind === 'piste');
+  if (!runway) return fail('Aucune piste.');
+  for (let shift = 0; shift <= len; shift++) {
+    const p: Placed = { ...runway, len, x: runway.x - (runway.rot ? shift : 0), z: runway.z - (runway.rot ? 0 : shift) };
+    if (place(city, p)) return done;
+  }
+  return fail('Pas la place de rallonger la piste : dégagez ses deux bouts.');
+}
+
+export function extendRunway(state: GameState): Result {
+  const next = runwayUpgrade(state);
+  if (!next) return fail('La piste est déjà à sa longueur maximale.');
+  if (state.coins < next.price) return fail('Pas assez de pièces.');
+  const res = setRunway(state, next.len);
+  if (res.ok) state.coins -= next.price;
+  return res;
+}
+
 // --- Prices ------------------------------------------------------------------
 
-const DECOR_BASE: Partial<Record<BuildingKind, number>> = { arbre: 300, banc: 200, parterre: 600, fontaine: 4000 };
+const DECOR_BASE: Partial<Record<BuildingKind, number>> = {
+  arbre: 300, banc: 200, parterre: 600, fontaine: 4000, musee: 25_000,
+  ...Object.fromEntries(Object.entries(COUNTRY_DECOR).map(([kind, c]) => [kind, c.price])),
+};
 /** Kinds the player may add: corridors and runway-side pieces are free, decorations cost coins. */
-export const BUILDABLE: BuildingKind[] = ['couloir', 'porte', 'arbre', 'parterre', 'banc', 'fontaine', 'voie', 'stand'];
+export const BUILDABLE: BuildingKind[] = ['couloir', 'porte', 'arbre', 'parterre', 'banc', 'fontaine', 'musee', ...DECOR_KINDS, ...MONUMENT_KINDS, 'voie', 'stand'];
 /** Kinds that can be taken away; the others only move. */
 export const REMOVABLE: BuildingKind[] = BUILDABLE.filter((k) => k !== 'porte');
 /** The two starting gates are free; the next ones cost ×4 each. */
@@ -123,6 +207,15 @@ export function cityPrice(state: GameState, kind: BuildingKind): number {
   if (!base) return 0;
   const owned = state.city?.items.filter((p) => p.kind === kind).length ?? 0;
   return Math.round(base * 1.25 ** owned);
+}
+
+/** Why this kind cannot be bought yet, or null. */
+export function lockReason(state: GameState, kind: BuildingKind): string | null {
+  const c = COUNTRY_DECOR[kind as keyof typeof COUNTRY_DECOR];
+  if (!c) return null;
+  if (!state.discovered.includes(c.element)) return 'Découvrez d’abord ce pays.';
+  if (c.monument && TECHS.some((t) => t.countryId === c.element && !state.research.includes(t.id))) return 'Terminez toutes les recherches de ce pays.';
+  return null;
 }
 
 /** Plots bought so far beyond the starting nine. */
@@ -140,7 +233,9 @@ export function cityPlace(state: GameState, p: Placed): Result {
   const existing = city.items.find((o) => o.uid === p.uid);
   if (existing && existing.kind !== p.kind) return fail('Bâtiment invalide.');
   if (!existing && !BUILDABLE.includes(p.kind)) return fail(p.kind === 'salle' ? 'Construisez une nouvelle salle depuis la vue de l’aéroport.' : 'Il n’y en a qu’un.');
-  const target: Placed = existing ? { ...p, floor: existing.floor } : { ...p, uid: `b${(city.next = (city.next ?? 1) + 1) - 1}` };
+  const locked = existing ? null : lockReason(state, p.kind);
+  if (locked) return fail(locked);
+  const target: Placed = existing ? { ...p, floor: existing.floor, len: existing.len } : { ...p, uid: `b${(city.next = (city.next ?? 1) + 1) - 1}` };
   const err = placeError(city, target);
   if (err) return fail(err);
   const price = existing ? 0 : cityPrice(state, p.kind);
@@ -218,8 +313,8 @@ export function roomSpotError(state: GameState, spot?: { x: number; z: number; r
 /** Called when a room is built: it goes on the land right away, at `spot` or where the game suggests. */
 export function onFloorAdded(state: GameState, floorIndex: number, spot?: { x: number; z: number; rot: 0 | 1 }) {
   const city = ensureCity(state);
-  if (spot) placeRoom(state, floorIndex, spot.x, spot.z, spot.rot);
-  else autoPlaceRoom(city, floorIndex);
+  const at = spot ?? suggestRoom(city);
+  if (at) placeRoom(state, floorIndex, at.x, at.z, at.rot);
 }
 
 /** Two floors swapped their shop: their rooms swap places too, so nothing moves on the land. */

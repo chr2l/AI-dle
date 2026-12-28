@@ -24,6 +24,7 @@ import './comfort.css';
 import { App as NativeApp } from '@capacitor/app';
 import { CityView, setSceneFps, standRoutes, type Hit } from './cityView';
 import { framePhoto, sharePhoto } from './photo';
+import { elementEmoji, elementName, HANGAR_TABS, hangarSheet, planeTraits, rarityTag, type HangarTab } from './hangar';
 import { iconize } from './icons';
 import { replaceGame, saveGame } from './persist';
 import { NOTIF_KINDS, askPermission, cancelReminders, scheduleReminders } from './notify';
@@ -100,10 +101,11 @@ function techEffect(t: TechDef): string {
 
 /** Categories of the build palette. */
 const PALETTE = {
-  salles: { icon: '🏪', name: 'Salles', kinds: ['salle'] },
-  portes: { icon: '🛫', name: 'Portes et pistes', kinds: ['porte', 'stand', 'voie'] },
-  chemins: { icon: '👣', name: 'Couloirs', kinds: ['couloir'] },
-  decor: { icon: '🌷', name: 'Décor', kinds: ['arbre', 'parterre', 'banc', 'fontaine'] },
+  salles: { icon: '🏪', name: 'Salles', kinds: ['salle', 'couloir'] },
+  portes: { icon: '🛫', name: 'Pistes', kinds: ['porte', 'stand', 'voie'] },
+  decor: { icon: '🌷', name: 'Décor', kinds: ['arbre', 'parterre', 'banc', 'fontaine', 'musee'] },
+  pays: { icon: '🗿', name: 'Pays', kinds: COUNTRIES.flatMap((c) => [`decor_${c.id}`, `monument_${c.id}`] as const) },
+  sol: { icon: '🎨', name: 'Sol', kinds: [] },
 } as const satisfies Record<string, { icon: string; name: string; kinds: readonly G.BuildingKind[] }>;
 type PaletteId = keyof typeof PALETTE;
 
@@ -118,6 +120,7 @@ const KIND_INFO: Partial<Record<G.BuildingKind, string>> = {
   banc: 'beauté +1',
   parterre: 'beauté +2',
   fontaine: 'beauté +4, porte à 2 cases',
+  musee: 'beauté +3, et +1 par modèle exposé',
   piste: 'Vos avions décollent et se posent ici.',
   tour: 'Elle veille sur tous vos vols.',
 };
@@ -125,11 +128,14 @@ const KIND_INFO: Partial<Record<G.BuildingKind, string>> = {
 /** A building waiting for its place: a new room, a new building or one being moved. */
 interface Placing {
   p: G.Placed;
-  mode: 'room' | 'new' | 'move';
+  /** paint = the finger colors the floor (`paint`, null to erase). */
+  mode: 'room' | 'new' | 'move' | 'paint';
+  paint?: string | null;
 }
 
 /** One-tile kinds laid by touching the land, several in a row. */
-const BRUSH: G.BuildingKind[] = ['couloir', 'voie', 'arbre', 'parterre', 'banc'];
+const BRUSH: G.BuildingKind[] = ['couloir', 'voie', 'arbre', 'parterre', 'banc', ...G.DECOR_KINDS];
+const isBrush = (pl: Placing) => pl.mode === 'paint' || (pl.mode === 'new' && BRUSH.includes(pl.p.kind));
 
 export class App {
   private tab: Tab = 'tour';
@@ -167,6 +173,8 @@ export class App {
   /** Build palette open, and its category. */
   private palette: PaletteId | null = null;
   private journalOpen: boolean;
+  /** Land chosen for the next airport. */
+  private terrain: G.TerrainId = 'plaine';
   /** Features already announced (see FEATURES). */
   private known: Set<Feature>;
   private offline?: G.TickResult;
@@ -315,6 +323,7 @@ export class App {
         simAt = now;
         if (now - this.socialAt > 300_000) void this.syncSocial();
         const tick = G.update(this.state, now);
+        if (tick.crossed && !this.sheetLocked) this.newPlaneSheet(G.ownedPlanes(this.state).filter((p) => p.modelId === tick.crossed).pop()!.uid);
         // Back from the background (frames stop while hidden): show what happened.
         if (tick.seconds >= 60 && !this.sheetLocked) {
           saveGame(this.state);
@@ -501,7 +510,7 @@ export class App {
     if (pending) row(`⚠️ <b>${pending}</b> incident(s) de vol à trancher`, go('vols'));
     const empty = G.emptyFloors(s).length;
     if (empty) row(`📦 <b>${empty}</b> rayon(s) vide(s)`, s.level >= G.RESTOCK_ALL_LEVEL && empty >= 2 ? button({ act: 'restockAllAsk', label: 'Tout remplir', small: true, kind: 'main' }) : go('tour'));
-    if (s.vips.length) row(`🛎️ <b>${s.vips.length}</b> VIP dans le hall`, go('tour'));
+    if (s.vips.length) row(`🛎️ <b>${s.vips.length}</b> VIP au terminal`, go('tour'));
     if (open.has('objectifs') && G.dailyStatus(s, now).available) row('🎁 Cadeau du jour à ouvrir', go('objectifs'));
     if (open.has('equipe') && (s.cooldowns.free_recruit ?? 0) <= now && s.crew.length < G.MAX_CREW) row('🧑‍✈️ Recrue gratuite prête', go('equipe'));
     return rows.length ? `<h3>Ce qui vous attend</h3><div class="todos">${rows.join('')}</div>` : '';
@@ -685,6 +694,45 @@ export class App {
         this.palette = a[0] ?? this.palette ?? 'salles';
         this.selected = this.plot = this.placing = null;
         break;
+      case 'paint':
+        this.arm({ p: { uid: 'new', kind: 'couloir', x: 0, z: 0, rot: 0 }, mode: 'paint', paint: a[0] });
+        break;
+      case 'stars':
+        this.sheet = () => this.starsSheet();
+        break;
+      case 'decorate':
+        this.closeSheet();
+        this.deselect();
+        this.palette = 'decor';
+        break;
+      case 'extendRunway':
+        if (this.check(G.extendRunway(s), 'Piste rallongée : de plus gros avions peuvent décoller 🛫')) this.burst();
+        break;
+      case 'hangar':
+        if (a[0]) this.sub.hangar = a[0];
+        this.sheet = () => this.hangar();
+        break;
+      case 'buildParts': {
+        const res = G.buildFromParts(s, a[0]);
+        if (res.ok) this.newPlaneSheet(res.value.uid);
+        else this.toast(res.error, 'err');
+        break;
+      }
+      case 'workshop':
+        this.check(G.startWorkshop(s, a[0], now), 'Croisement lancé 🛠️');
+        break;
+      case 'storePlane':
+        if (this.check(G.storePlane(s, a[0]), 'Avion exposé au musée 🏛️')) this.sub.plane = 'vol';
+        break;
+      case 'deploy':
+        this.check(G.deployPlane(s, a[0]), 'Avion en service 🛫');
+        break;
+      case 'livery':
+        this.check(G.setLivery(s, a[0], a[1]), 'Nouvelle livrée');
+        break;
+      case 'terrain':
+        this.terrain = a[0];
+        break;
       case 'buildKind':
         this.startBuild(a[0]);
         break;
@@ -833,9 +881,12 @@ export class App {
         break;
       }
       case 'franchise': {
-        const res = G.franchise(s, now);
+        const res = G.franchise(s, now, this.terrain);
         if (res.ok) {
           this.state = res.value;
+          this.deselect();
+          this.goTab('tour');
+          saveGame(res.value);
           this.toast('Bienvenue dans votre nouvel aéroport !', 'ok');
           this.closeSheet();
         } else this.toast(res.error, 'err');
@@ -843,8 +894,9 @@ export class App {
       }
       case 'franchiseAsk':
         this.sheet = () =>
-          sheetHead('🌟 Ouvrir un nouvel aéroport ?', 'Tout recommence à zéro, sauf vos étoiles de prestige.') +
-          `<div class="reward-big">+${G.pendingStars(s)} ⭐</div><p class="center">Chaque étoile : +5 % sur tous les gains, pour toujours.</p>` +
+          sheetHead('🌟 Ouvrir un nouvel aéroport ?', 'Vous repartez d’un terrain vide. Vous gardez vos étoiles de prestige, vos Miles, votre équipage légendaire, vos collections, et les avions du musée.') +
+          `<div class="reward-big">+${G.pendingStars(s)} ⭐</div><p class="center">Chaque étoile : +5 % sur tous les gains, pour toujours.</p><h3>🗺️ Choisissez votre terrain</h3>` +
+          G.TERRAINS.map((t) => `<button class="card land${t.id === this.terrain ? ' on' : ''}" data-act="terrain" data-args='["${t.id}"]'><span class="ticon">${t.emoji}</span><span class="grow"><b>${t.name}</b><small>${t.desc}</small><small class="ok">${t.bonus}</small></span></button>`).join('') +
           button({ act: 'franchise', label: 'Déménager', kind: 'danger', wide: true, why: G.canFranchise(s).ok ? false : (G.canFranchise(s) as { error: string }).error }) +
           button({ act: 'close', label: 'Plus tard', kind: 'ghost', wide: true });
         break;
@@ -924,17 +976,13 @@ export class App {
         this.check(G.repairPlane(s, a[0], a[1], now), 'Réparation lancée 🔧');
         break;
       case 'shop':
-        this.sheet = () => this.planeShopSheet();
+        this.sub.hangar = 'concession';
+        this.sheet = () => this.hangar();
         break;
       case 'buyPlane': {
         const res = G.buyPlane(s, a[0]);
         if (res.ok) {
-          this.toast(`Nouvel avion : ${res.value.name} !`, 'ok');
-          this.closeSheet();
-          this.goTab('vols');
-          this.volsView = 'avions';
-          this.burst();
-          requestAnimationFrame(() => this.root.querySelector(`[data-plane="${res.value.uid}"]`)?.scrollIntoView());
+          this.newPlaneSheet(res.value.uid);
         } else this.toast(res.error, 'err');
         break;
       }
@@ -942,6 +990,7 @@ export class App {
         if (this.check(G.upgradePlane(s, a[0], a[1]), `${STAT_INFO[a[1] as StatKey].name} améliorée !`)) this.flashKey(`stat-${a[0]}-${a[1]}`);
         break;
       case 'planeGo':
+        if (this.sheet) this.closeSheet();
         this.goTab('vols');
         this.volsView = 'avions';
         this.render();
@@ -1325,7 +1374,7 @@ export class App {
       res('coins', '🪙', fmt(this.shownCoins, true), (s.boosts.coinsX2Until ?? 0) > this.now ? `×2 · ${dur(s.boosts.coinsX2Until! - this.now)}` : `+${perSec(G.totalShopRate(s))}/s`, gained ? 'gain' : (s.boosts.coinsX2Until ?? 0) > this.now ? 'boosted' : '') +
       // First steps: Miles and passengers appear when they start to matter.
       (s.missionIndex >= 1 || s.level >= 2 ? res('miles', '✈️', String(s.miles), 'Miles') : '') +
-      (s.missionIndex >= 3 || s.level >= 2 ? res('lounge', '👥', `${Math.floor(s.lounge.passengers)}/${G.loungeCap(s)}`, 'Salle') : '') +
+      (s.missionIndex >= 3 || s.level >= 2 ? res('lounge', '👥', `${Math.floor(s.lounge.passengers)}/${G.loungeCap(s)}`, 'Terminal') : '') +
       `<button class="gear" data-act="settings" aria-label="Réglages">⚙</button></div>` +
       `<button class="lvl" data-act="profile" aria-label="Profil"><b>⭐ Niv. ${s.level}</b>${bar(s.xp / xpNeed, 'xp')}<small>${fmt(s.xp)}/${fmt(xpNeed)} XP</small></button>`);
   }
@@ -1430,7 +1479,7 @@ export class App {
     if (!this.scene) return;
     const sel = this.selectedItem();
     const pl = this.placing;
-    const brush = !!pl && pl.mode === 'new' && BRUSH.includes(pl.p.kind);
+    const brush = !!pl && isBrush(pl);
     const key = JSON.stringify([pl && !brush ? pl : null, sel ?? null, this.plot, this.city.plots?.length, brush]);
     this.scene.brush = brush;
     if (key === this.ghostKey) return;
@@ -1462,8 +1511,9 @@ export class App {
   private aim(tile: { x: number; z: number }, tap: boolean) {
     const pl = this.placing;
     if (!pl) return;
-    if (tap && pl.mode === 'new' && BRUSH.includes(pl.p.kind)) {
-      const res = G.cityPlace(this.state, { ...pl.p, x: tile.x, z: tile.z });
+    if (isBrush(pl)) {
+      if (!tap) return;
+      const res = pl.mode === 'paint' ? G.cityPaint(this.state, tile.x, tile.z, pl.paint ?? null) : G.cityPlace(this.state, { ...pl.p, x: tile.x, z: tile.z });
       if (this.check(res)) {
         sound('coin');
         haptic();
@@ -1483,7 +1533,7 @@ export class App {
   private arm(pl: Placing, focus = true) {
     this.deselect();
     this.placing = pl;
-    if (focus && !(pl.mode === 'new' && BRUSH.includes(pl.p.kind))) this.scene?.focusOn(G.footprint(pl.p));
+    if (focus && !isBrush(pl)) this.scene?.focusOn(G.footprint(pl.p));
   }
 
   /** « Nouvelle salle »: the ghost starts where the game would build. */
@@ -1500,8 +1550,21 @@ export class App {
       if (spot) return this.arm({ p: { uid: 'new', kind, ...spot }, mode: 'new' });
       return this.offerPlot('Plus de place le long de la clôture : achetez une parcelle qui la touche.', true);
     }
-    const c = { x: Math.floor(this.city.airsideX * 0.6), z: Math.floor(this.city.depth / 2) };
-    this.arm({ p: { uid: 'new', kind, ...c, rot: 0 }, mode: 'new' });
+    this.arm({ p: { uid: 'new', kind, ...this.freeSpot(kind), rot: 0 }, mode: 'new' });
+  }
+
+  /** Free place for this building nearest to the terminal (its middle of the land when there is none). */
+  private freeSpot(kind: G.BuildingKind): { x: number; z: number } {
+    const city = this.city;
+    const t = city.items.find((p) => p.kind === 'terminal') ?? { x: 10, z: 10 };
+    let best = { x: Math.floor(city.airsideX * 0.6), z: Math.floor(city.depth / 2) };
+    let score = Infinity;
+    for (let z = 0; z < city.depth; z++)
+      for (let x = 0; x < city.width; x++) {
+        const d = Math.abs(x - t.x) + Math.abs(z - t.z);
+        if (d < score && G.canPlace(city, { uid: 'new', kind, x, z, rot: 0 })) [best, score] = [{ x, z }, d];
+      }
+    return best;
   }
 
   /** Points at the best plot to buy (`fence`: one that can hold a gate). */
@@ -1602,8 +1665,8 @@ export class App {
     const building = s.floors.some((f) => f.buildEndsAt !== undefined);
     const open = unlocked(s);
     const waiting = G.unplacedFloors(s).length;
-    let html = this.dockHead('Mon aéroport', `${n} salle(s) · ${s.planes.length}/${G.gateCount(s)} avions · ${perSec(G.totalShopRate(s))} 🪙/s${waiting ? ` · <span class="warn">${waiting} salle(s) sans place</span>` : ''}`, '') + '<div class="dock-body"><div class="btns">';
-    html += button({ act: 'newRoom', label: '➕ Nouvelle salle', sub: `${fmt(G.buildCost(n + 1))} 🪙 · ${dur(G.buildDuration(n + 1) * 1000)}`, kind: 'main', tuto: 'build', why: building ? 'Un chantier est déjà en cours.' : lack(s.coins, G.buildCost(n + 1), 'pièces 🪙') });
+    let html = this.dockHead(`Mon aéroport <button class="stars" data-act="stars" aria-label="Étoiles">${this.starRow()}</button>`, `${n} salle(s) · ${s.planes.length}/${G.gateCount(s)} avions · ${perSec(G.totalShopRate(s))} 🪙/s${waiting ? ` · <span class="warn">${waiting} salle(s) sans place</span>` : ''}`, '') + '<div class="dock-body"><div class="btns">';
+    html += button({ act: 'newRoom', label: '➕ Nouvelle salle', sub: `${fmt(G.roomCost(s))} 🪙 · ${dur(G.buildDuration(n + 1) * 1000)}`, kind: 'main', tuto: 'build', why: building ? 'Un chantier est déjà en cours.' : lack(s.coins, G.roomCost(s), 'pièces 🪙') });
     if (s.missionIndex >= 3 || s.level >= 2) html += button({ act: 'palette', args: [], label: '🔨 Bâtir', sub: 'Portes, décor…', small: true, tuto: 'palette' });
     const empty = G.emptyFloors(s).length;
     if (empty >= 2) html += button({ act: 'restockAllAsk', label: '📦 Tout réapprovisionner', sub: `${empty} rayons vides`, small: true, why: s.level < G.RESTOCK_ALL_LEVEL ? `Se débloque au niveau ${G.RESTOCK_ALL_LEVEL}.` : false });
@@ -1624,20 +1687,44 @@ export class App {
     return html + '</div></div>';
   }
 
+  /** Airport stars, from the beauty of the decorations. */
+  private starRow(): string {
+    const n = G.cityStars(this.state);
+    return `<span class="on">${'★'.repeat(n)}</span>${'★'.repeat(5 - n)}`;
+  }
+
+  private starsSheet(): string {
+    const s = this.state;
+    const beauty = G.cityBeauty(s);
+    const n = G.cityStars(s);
+    const next = G.STAR_STEPS[n];
+    const quarters = G.quarters(this.city);
+    const land = G.terrainOf(s);
+    return sheetHead('⭐ Étoiles de l’aéroport', 'Plus votre aéroport est beau, plus il attire de monde.') +
+      `<div class="reward-big stars">${this.starRow()}</div><div class="card"><b>🌷 Beauté ${beauty}${next ? ` / ${next}` : ''}</b>${bar(next ? beauty / next : 1)}` +
+      `<small>${next ? `Encore ${next - beauty} pour la prochaine étoile.` : 'Cinq étoiles : le maximum !'}</small></div>` +
+      `<div class="card"><ul class="posl"><li class="${n > 1 ? 'on' : ''}"><span>👥 Arrivées de passagers</span><b>+${Math.round(100 * G.STAR_ARRIVALS * (n - 1))} %</b></li><li class="${n > 1 ? 'on' : ''}"><span>⭐ Chance de VIP</span><b>+${Math.round(100 * G.STAR_VIP * (n - 1))} %</b></li></ul></div>` +
+      `<h3>🎪 Quartiers à thème</h3><div class="card">${quarters.length ? quarters.map((q) => `<b>${COUNTRY_BY_ID[q.element as G.CountryId].emoji} Quartier ${COUNTRY_BY_ID[q.element as G.CountryId].name} · ${q.items.length} décors</b>`).join('') : '<b>Aucun pour l’instant</b>'}` +
+      `<small>Collez ${G.QUARTER_SIZE} décors du même pays : les salles de ce pays, à ${G.QUARTER_RANGE} cases ou moins, gagnent +${Math.round(G.QUARTER_BONUS * 100)} %.</small></div>` +
+      `<h3>${land.emoji} ${land.name}</h3><div class="card"><small>${land.desc}</small><b>${land.bonus}</b></div>` +
+      `<div class="btns">${button({ act: 'decorate', label: '🌷 Décorer', kind: 'main' })}${button({ act: 'help', args: ['decor'], label: 'ⓘ', small: true, kind: 'ghost' })}</div>`;
+  }
+
   /** Buildings to add, by category. */
   private paletteDock(cat: PaletteId): string {
     const s = this.state;
     const kinds = PALETTE[cat].kinds as readonly G.BuildingKind[];
     const seg = (Object.keys(PALETTE) as PaletteId[]).map((id) => `<button class="${id === cat ? 'on' : ''}" data-act="palette" data-args='["${id}"]'><span class="si">${PALETTE[id].icon}</span><small>${PALETTE[id].name}</small></button>`).join('');
-    const n = s.floors.length + 1;
+    const paints = `<p class="sub">Gratuit. Choisissez une couleur puis touchez les cases, même les couloirs.</p><div class="swatches">${G.FLOOR_PAINTS.map((p) => `<button style="--sw:${p.color}" data-act="paint" data-args='["${p.id}"]'><i></i><small>${p.name}</small></button>`).join('')}<button data-act="paint" data-args="[null]"><i class="none">🧽</i><small>Effacer</small></button></div>`;
     const rows = kinds.map((k) => {
       const def = G.BUILDINGS[k];
-      const price = k === 'salle' ? G.buildCost(n) : G.cityPrice(s, k);
+      const price = k === 'salle' ? G.roomCost(s) : G.cityPrice(s, k);
       const building = k === 'salle' && s.floors.some((f) => f.buildEndsAt !== undefined);
-      return `<div class="pal">${button({ act: 'buildKind', args: [k], label: `${def.emoji} ${def.name}`, sub: `${price ? `${fmt(price)} 🪙` : 'Gratuit'} · ${KIND_INFO[k] ?? ''}`, wide: true, kind: k === 'salle' || k === 'porte' ? 'main' : undefined, why: building ? 'Un chantier est déjà en cours.' : lack(s.coins, price, 'pièces 🪙') })}</div>`;
+      return `<div class="pal">${button({ act: 'buildKind', args: [k], label: `${def.emoji} ${def.name}`, sub: `${price ? `${fmt(price)} 🪙` : 'Gratuit'} · ${KIND_INFO[k] ?? `beauté +${def.beauty}`}`, wide: true, kind: k === 'salle' || k === 'porte' ? 'main' : undefined, why: building ? 'Un chantier est déjà en cours.' : G.lockReason(s, k) ?? (def.unique && this.city.items.some((p) => p.kind === k) ? 'Déjà construit.' : lack(s.coins, price, 'pièces 🪙')) })}</div>`;
     }).join('');
     return this.dockHead('🔨 Bâtir', 'Les couloirs et les voies utiles se posent tout seuls avec une salle ou une porte.') +
-      `<div class="dock-body"><div class="seg subs">${seg}</div><div class="pals">${rows}</div>` +
+      `<div class="dock-body"><div class="seg subs">${seg}</div>${cat === 'sol' ? paints : `<div class="pals">${rows}</div>`}` +
+      (cat === 'pays' ? `<p class="sub">Collez ${G.QUARTER_SIZE} décors du même pays pour créer un quartier à thème : +${Math.round(G.QUARTER_BONUS * 100)} % pour ses salles proches.</p>` : '') +
       (cat === 'salles' ? '<p class="sub">Touchez une parcelle sombre autour de votre terrain pour l’acheter.</p>' : '') + '</div>';
   }
 
@@ -1645,14 +1732,20 @@ export class App {
     const s = this.state;
     const def = G.BUILDINGS[pl.p.kind];
     const shop = pl.p.kind === 'salle' && pl.p.floor !== undefined ? this.roomName(pl.p.floor) : def.name;
-    if (pl.mode === 'new' && BRUSH.includes(pl.p.kind)) {
+    if (pl.mode === 'paint') {
+      const color = G.FLOOR_PAINTS.find((p) => p.id === pl.paint);
+      return this.dockHead(color ? `🎨 ${color.name}` : '🧽 Effacer', 'Touchez les cases à colorier, autant que vous voulez.', '') +
+        `<div class="dock-body"><div class="swatches">${G.FLOOR_PAINTS.map((p) => `<button class="${p.id === pl.paint ? 'on' : ''}" style="--sw:${p.color}" data-act="paint" data-args='["${p.id}"]' aria-label="${p.name}"><i></i></button>`).join('')}<button class="${pl.paint ? '' : 'on'}" data-act="paint" data-args="[null]" aria-label="Effacer"><i class="none">🧽</i></button></div>` +
+        `<div class="btns">${button({ act: 'cancelPlace', label: '✔ Terminé', kind: 'main' })}</div></div>`;
+    }
+    if (isBrush(pl)) {
       const price = G.cityPrice(s, pl.p.kind);
       const linked = pl.p.kind === 'couloir' || pl.p.kind === 'voie';
       return this.dockHead(`${def.emoji} ${def.name}${price ? ` · ${fmt(price)} 🪙` : ''}`, `Touchez le terrain pour en poser, autant que vous voulez.${linked ? '' : ` Beauté +${def.beauty} pour les salles proches.`}`, '') +
         `<div class="dock-body"><div class="btns">${button({ act: 'cancelPlace', label: '✔ Terminé', kind: 'main' })}</div></div>`;
     }
     const err = G.placeError(this.city, pl.p);
-    const price = pl.mode === 'room' ? G.buildCost(s.floors.length + 1) : pl.mode === 'new' ? G.cityPrice(s, pl.p.kind) : 0;
+    const price = pl.mode === 'room' ? G.roomCost(s) : pl.mode === 'new' ? G.cityPrice(s, pl.p.kind) : 0;
     const title = pl.mode === 'move' ? `✥ Déplacer : ${esc(shop)}` : pl.mode === 'room' ? '🏗️ Où construire la salle ?' : `${def.emoji} ${def.name}`;
     const bonus = pl.p.kind === 'salle' && !err ? this.spotBonus(pl.p) : '';
     return this.dockHead(title, err ? `<span class="warn">${esc(err)}</span>` : 'Glissez le bâtiment ou touchez le terrain pour changer de place.', '') +
@@ -1672,6 +1765,12 @@ export class App {
     }
     const chips = [near ? chip('🚪 Près d’une porte +15 %', 'ok') : '', beauty ? chip(`🌷 Beauté +${Math.min(30, 3 * beauty)} %`, 'ok') : ''].join('');
     return chips ? `<div class="chips">${chips}</div>` : '<small>Collez les salles du même pays (+10 % chacune), et rapprochez-les d’une porte (+15 %).</small>';
+  }
+
+  /** Longer runway, for bigger planes. */
+  private runwayBtn(): string {
+    const next = G.runwayUpgrade(this.state);
+    return next ? button({ act: 'extendRunway', label: `🛣️ Rallonger à ${next.len} cases`, sub: `${fmt(next.price)} 🪙`, kind: 'main', why: lack(this.state.coins, next.price, 'pièces 🪙') }) : chip('Piste au maximum', 'ok');
   }
 
   private plotDock(plot: { px: number; pz: number }): string {
@@ -1725,7 +1824,7 @@ export class App {
       progress = timerBar(plane.flight.endsAt, plane.flight.endsAt - plane.flight.departAt, now, 'blue');
       acts = this.rushBtn({ kind: 'flight', planeUid: plane.uid }, now, 'rush-flight');
     } else if (plane.damaged) sub = '<span class="warn">⚠️ Endommagé : réparez-le.</span>';
-    else acts = button({ act: 'pickDest', args: [plane.uid], label: '🛫 Envoyer en vol', kind: 'main', tuto: 'send', why: pax < 1 ? 'Aucun passager dans la salle : attendez qu’il en arrive.' : false });
+    else acts = button({ act: 'pickDest', args: [plane.uid], label: '🛫 Envoyer en vol', kind: 'main', tuto: 'send', why: pax < 1 ? 'Aucun passager au terminal : attendez qu’il en arrive.' : false });
     return this.dockHead(`🚪 ${i + 1}. ${esc(plane.name)}`, sub) +
       `<div class="dock-body">${progress}<div class="btns">${acts}${button({ act: 'planeGo', args: [plane.uid], label: 'Fiche avion', small: true })}${move}</div></div>`;
   }
@@ -1736,10 +1835,10 @@ export class App {
     const def = G.BUILDINGS[p.kind];
     const canTake = G.REMOVABLE.includes(p.kind);
     const back = G.refund(s, p.kind);
-    const sub = def.aura ? `Beauté +${def.beauty} pour les salles à ${def.aura} case(s) ou moins.` : (KIND_INFO[p.kind] ?? '');
+    const sub = p.kind === 'piste' ? `${G.runwayLength(s)} cases · les gros avions en demandent 15 ou 18.` : def.aura ? `Beauté +${def.beauty} pour les salles à ${def.aura} case(s) ou moins.` : (KIND_INFO[p.kind] ?? '');
     return this.dockHead(`${def.emoji} ${def.name}`, sub) + '<div class="dock-body">' +
       (p.kind === 'piste' ? `<div class="board mini">${this.boardRows(now, 'planeGo')}</div>` : '') +
-      `<div class="btns">${button({ act: 'moveSel', label: '✥ Déplacer', small: true })}` +
+      `<div class="btns">${p.kind === 'piste' ? this.runwayBtn() : ''}${p.kind === 'musee' ? button({ act: 'hangar', args: ['musee'], label: '🏛️ Visiter le musée', kind: 'main' }) : ''}${button({ act: 'moveSel', label: '✥ Déplacer', small: true })}` +
       (def.w !== def.d ? button({ act: 'turn', label: '⟳ Tourner', small: true }) : '') +
       (canTake ? button({ act: 'removeSel', label: '🗑 Retirer', sub: back ? `+${fmt(back)} 🪙` : undefined, small: true, kind: 'ghost' }) : '') + '</div></div>';
   }
@@ -1754,6 +1853,7 @@ export class App {
       b.neighbours ? `🤝 ${pct(0.1 * b.neighbours)}` : '',
       b.zone ? `🏬 ${pct(b.zone)}` : '',
       b.beauty ? `🌷 ${pct(Math.min(0.3, 0.03 * b.beauty))}` : '',
+      b.quarter ? '🎪 +15 %' : '',
       b.nearGate ? '🚪 +15 %' : '',
     ].filter(Boolean);
     return `<button class="chip pos" data-act="floor" data-args="[${i}]">📍 Emplacement ×${dec(b.multiplier)}${parts.length ? ` · ${parts.join(' ')}` : ' · à améliorer'}</button>`;
@@ -1773,6 +1873,7 @@ export class App {
       line(b.neighbours > 0, `Salles ${who} collées : ${b.neighbours} (+10 % chacune)`, pct(0.1 * b.neighbours)) +
       line(b.zone > 0, `${G.ZONE_NAMES[def.category]} : ${b.zoneSize} salle(s) (bonus à 3, 6 et 10)`, pct(b.zone)) +
       line(b.beauty > 0, `Beauté ${b.beauty} (+3 % par point, 10 au plus)`, pct(Math.min(0.3, 0.03 * b.beauty))) +
+      line(b.quarter, `Quartier à thème ${who} à 2 cases ou moins`, b.quarter ? '+15 %' : '+0 %') +
       line(b.nearGate, 'Une porte à 2 cases ou moins', b.nearGate ? '+15 %' : '+0 %') + '</ul></div>';
   }
 
@@ -1975,7 +2076,7 @@ export class App {
   private vipSheet(uid: string): string {
     const s = this.state;
     const v = s.vips.find((x) => x.uid === uid);
-    if (!v) return sheetHead('VIP parti') + '<p>Ce VIP a quitté le hall.</p>' + button({ act: 'close', label: 'Fermer', wide: true });
+    if (!v) return sheetHead('VIP parti') + '<p>Ce VIP a quitté le terminal.</p>' + button({ act: 'close', label: 'Fermer', wide: true });
     const def = VIP_BY_ID[v.defId];
     let html = sheetHead(`${vipPic(def.id, 'lg')} ${esc(def.name)}`, `Part dans ${dur(v.expiresAt - this.now)}`) + `<p class="quote">« ${esc(def.line)} »</p>`;
     if (def.power) html += button({ act: 'useVip', args: [uid], label: '⚡ Utiliser son pouvoir', kind: 'main', wide: true });
@@ -2022,7 +2123,8 @@ export class App {
     if (!research && this.volsView === 'recherche') this.volsView = 'avions';
     const pending = s.reports.filter((r) => r.pending);
     const landed = s.planes.filter((p) => p.flight && p.flight.endsAt <= now).length;
-    let html = `<div class="seg">${seg('avions', `🛩️ Avions ${s.planes.length}`)}${seg('departs', `🛫 Départs${landed ? ` <i class="sb">${landed}</i>` : ''}`)}${seg('pays', '🌍 Pays')}${research ? seg('recherche', `🔬 Recherche${s.researching ? ' ⏳' : ''}`) : ''}</div>`;
+    const parts = G.partsReady(s).length;
+    let html = `<div class="seg">${seg('avions', `🛩️ Avions ${s.planes.length}`)}${seg('departs', `🛫 Départs${landed ? ` <i class="sb">${landed}</i>` : ''}`)}${seg('pays', '🌍 Pays')}${research ? seg('recherche', `🔬 Recherche${s.researching ? ' ⏳' : ''}`) : ''}<button data-act="hangar" data-args='${parts ? '["pieces"]' : '[]'}'>🏛️ Collection${parts ? ` <i class="sb">${parts}</i>` : ''}</button></div>`;
     if (pending.length) {
       html += pending.map((r) => `<button class="alert" data-act="showReport" data-args='["${r.id}"]'>${EVENT_BY_ID[r.event!.defId].emoji} Incident au retour de ${esc(r.destName)} : touchez pour décider</button>`).join('');
     }
@@ -2037,10 +2139,9 @@ export class App {
   private fleet(now: number): string {
     const s = this.state;
     const pages = s.planes.map((p, k) => this.planePage(p, k, now));
-    const full = s.planes.length >= G.gateCount(s);
     pages.push(
-      `<section class="page buy"><div class="buy-inner"><div class="big">🛒</div><h2>Concession</h2><p class="sub">Achetez de nouveaux modèles : plus de places, plus rapides, plus loin.</p>` +
-        button({ act: 'shop', label: 'Voir les avions', kind: 'main', wide: true, why: full ? `Vos ${G.gateCount(s)} portes ont déjà un avion : construisez une porte dans l’onglet Aéroport.` : false }) +
+      `<section class="page buy"><div class="buy-inner"><div class="big">✈️</div><h2>Collection d’avions</h2><p class="sub">${s.dex.planes.length}/${PLANE_MODELS.length} modèles : achetez, assemblez vos pièces, croisez vos avions.</p>` +
+        button({ act: 'hangar', label: 'Ouvrir la collection', kind: 'main', wide: true }) +
         `</div></section>`,
     );
     return `<div class="fleet">${pages.join('')}</div>`;
@@ -2134,7 +2235,7 @@ export class App {
     const model = PLANE_BY_ID[p.modelId];
     const flying = !!p.flight;
     const busy = flying ? 'Impossible pendant un vol.' : false;
-    const img = planeSnapshot(p.modelId);
+    const img = planeSnapshot(p.modelId, G.liveryOf(p));
 
     // Status and main action.
     let status: string;
@@ -2160,7 +2261,7 @@ export class App {
     } else {
       const pax = Math.min(Math.floor(s.lounge.passengers), Math.floor(st.capacity));
       status = `<b class="ok">🅿️ Au sol, prêt à partir</b><small>${pax} passager(s) embarqueront</small>`;
-      actions = button({ act: 'pickDest', args: [p.uid], label: '🛫 Envoyer en vol', kind: 'main', wide: true, tuto: 'send', why: pax < 1 ? 'Aucun passager dans la salle : attendez qu’il en arrive.' : false });
+      actions = button({ act: 'pickDest', args: [p.uid], label: '🛫 Envoyer en vol', kind: 'main', wide: true, tuto: 'send', why: pax < 1 ? 'Aucun passager au terminal : attendez qu’il en arrive.' : false });
     }
 
     // Stats with upgrade pips.
@@ -2194,22 +2295,57 @@ export class App {
       ['vol', '🛫', 'Vol'],
       ['stats', '📊', 'Améliorer', upgradable],
       ['crew', '👨‍✈️', `Équipage ${crewCount}/${ROLES.length}`],
-      ['mods', '🧩', `Équip. ${modCount}/${p.modules.length}`],
+      ['mods', '🎨', `Équip. ${modCount}/${p.modules.length}`],
     ]);
     const sub = this.sub.plane;
     const body =
       sub === 'stats' ? `<div class="card">${stats}</div>`
-      : sub === 'crew' ? `<p class="sub">Un pilote, un hôte et un mécano par avion. Touchez un siège pour choisir qui s’y assoit. <button class="info" data-act="help" data-args='["crew"]'>ⓘ</button></p><div class="seats">${seats}</div>`
-      : sub === 'mods' ? `<p class="sub">Les équipements se débloquent par la recherche. <button class="info" data-act="help" data-args='["modules"]'>ⓘ</button></p><div class="seats">${slots}</div>`
-      : `<div class="card status">${status}${actions}</div>${this.planeConditions(p, now)}`;
+      : sub === 'crew' ? `<div class="card"><p class="sub">Un pilote, un hôte et un mécano par avion. Touchez un siège pour choisir qui s’y assoit. <button class="info" data-act="help" data-args='["crew"]'>ⓘ</button></p><div class="seats">${seats}</div></div>`
+      : sub === 'mods' ? `<div class="card"><p class="sub">Les équipements se débloquent par la recherche. <button class="info" data-act="help" data-args='["modules"]'>ⓘ</button></p><div class="seats">${slots}</div></div>${this.liveries(p)}`
+      : `<div class="card status">${status}${actions}</div>${this.planeConditions(p, now)}${flying ? '' : button({ act: 'storePlane', args: [p.uid], label: '🏛️ Exposer au musée', sub: 'Libère sa porte et son équipage', kind: 'ghost', wide: true, why: s.planes.length < 2 ? 'Gardez au moins un avion en service.' : false })}`;
     return (
       `<section class="page" data-plane="${p.uid}">` +
       `<div class="plane-hero" style="--pc:${p.color}">${img ? `<img src="${img}" alt="">` : '<span class="bigplane">✈</span>'}` +
-      `<div class="hero-top"><span class="pos">${k + 1}/${s.planes.length}</span><span class="model">${esc(model.name)}</span></div>` +
+      `<div class="hero-top"><span class="pos">${k + 1}/${s.planes.length}</span><span class="model">${esc(model.name)} ${rarityTag(model.rarity)}</span></div>` +
       `<button class="pname" data-act="renamePlane" data-args='["${p.uid}"]'>${esc(p.name)} ✏️</button></div>` +
       tabs + body +
       `</section>`
     );
+  }
+
+  /** Country colors a plane can wear. */
+  private liveries(p: PlaneState): string {
+    const s = this.state;
+    const cur = G.liveryOf(p);
+    const all: G.Element[] = ['neutre', ...COUNTRIES.map((c) => c.id)];
+    return `<div class="card"><b>🎨 Livrée</b><p class="sub">Les couleurs d’un pays se débloquent quand vous le découvrez.</p><div class="swatches">${all.map((e) => {
+      const known = e === 'neutre' || s.discovered.includes(e);
+      const color = e === 'neutre' ? '#4a7bd1' : COUNTRY_BY_ID[e].color;
+      return `<button class="${e === cur ? 'on' : ''}" style="--sw:${color}" ${known ? `data-act="livery" data-args='["${p.uid}","${e}"]'` : 'data-why="Découvrez d’abord ce pays."'}><i>${known ? elementEmoji(e) : '🔒'}</i><small>${elementName(e)}</small></button>`;
+    }).join('')}</div></div>`;
+  }
+
+  private hangar(): string {
+    return hangarSheet(this.state, (this.sub.hangar as HangarTab) ?? 'concession', this.subTabs('hangar', HANGAR_TABS), this.now);
+  }
+
+  /** A plane joins the collection: its portrait and where it went. */
+  private newPlaneSheet(uid: string) {
+    this.burst();
+    sound('coin');
+    this.sheet = () => {
+      const s = this.state;
+      const p = G.ownedPlanes(s).find((x) => x.uid === uid);
+      if (!p) return sheetHead('Avion') + button({ act: 'close', label: 'Fermer', wide: true });
+      const m = PLANE_BY_ID[p.modelId];
+      const active = s.planes.includes(p);
+      const img = planeSnapshot(m.id, G.liveryOf(p));
+      return sheetHead('🎉 Nouvel avion !', active ? 'Il s’installe à une porte libre.' : 'Toutes les portes sont prises : il est exposé au musée.') +
+        `<div class="plane-hero" style="--pc:${p.color}">${img ? `<img src="${img}" alt="">` : ''}</div><p class="center"><b>${esc(m.name)}</b> ${rarityTag(m.rarity)}</p><div class="chips mid">${planeTraits(m)}</div>` +
+        (m.runway > G.runwayLength(s) ? '<p class="note warn">Votre piste est trop courte pour lui : touchez-la dans l’onglet Aéroport pour la rallonger.</p>' : '') +
+        (active ? button({ act: 'planeGo', args: [uid], label: 'Voir sa fiche', kind: 'main', wide: true }) : button({ act: 'hangar', args: ['musee'], label: '🏛️ Voir le musée', kind: 'main', wide: true })) +
+        button({ act: 'close', label: 'Super !', kind: 'ghost', wide: true });
+    };
   }
 
   private seatSheet(planeUid: string, role: CrewRole): string {
@@ -2260,6 +2396,7 @@ export class App {
   private planeConditions(p: PlaneState, now: number): string {
     const s = this.state;
     const st = G.planeStats(s, p);
+    const model = PLANE_BY_ID[p.modelId];
     const rows: string[] = [];
     const avoid = Math.min(100, Math.round(st.reliability * G.AVOID_PER_RELIABILITY * 100));
     if (p.flight) {
@@ -2268,11 +2405,13 @@ export class App {
       rows.push(cond('info', `Fiabilité ${Math.round(st.reliability)} : ${avoid} % de chances d’éviter un incident`));
     } else {
       const pax = Math.min(Math.floor(s.lounge.passengers), Math.floor(st.capacity));
-      rows.push(cond(pax >= 1, pax >= 1 ? `${pax}/${Math.floor(st.capacity)} passagers prêts à embarquer` : 'Aucun passager au hall : attendez qu’il en arrive'));
+      rows.push(cond(pax >= 1, pax >= 1 ? `${pax}/${Math.floor(st.capacity)} passagers prêts à embarquer` : 'Aucun passager au terminal : attendez qu’il en arrive'));
       if (p.damaged) rows.push(cond(false, 'Endommagé : réparez-le avant de décoller'));
       const ring = G.unlockedRing(s);
       const dests = COUNTRIES.filter((c) => c.ring <= ring).flatMap((c) => G.destinationsFor(s.seed, c.id, now));
       const reach = dests.filter((d) => d.distance <= st.range).length;
+      if (model.runway > G.runwayLength(s)) rows.push(cond(false, `Piste de ${model.runway} cases requise : la vôtre en fait ${G.runwayLength(s)}. Touchez-la pour la rallonger.`));
+      for (const e of model.elements) rows.push(cond('info', `${COUNTRY_BY_ID[e].emoji} Chez lui à ${COUNTRY_BY_ID[e].name} : +25 % de billets et de ressources`));
       rows.push(cond(reach === dests.length ? true : reach ? 'warn' : false, `Autonomie ${Math.floor(st.range)} km : ${reach}/${dests.length} destinations à portée${reach < dests.length ? ' (améliorez l’autonomie pour les autres)' : ''}`));
       rows.push(cond('info', `Fiabilité ${Math.round(st.reliability)} : ${avoid} % de chances d’éviter un incident`));
       for (const v of s.vips.filter((x) => x.demand)) {
@@ -2294,14 +2433,15 @@ export class App {
     const pax = Math.min(Math.floor(s.lounge.passengers), Math.floor(st.capacity));
     const featured = G.featuredCountry(now);
     const groups = COUNTRIES.filter((c) => c.ring <= ring).map((c) => {
-      const mult = c.id === featured ? 1.5 : 1;
+      const home = 1 + G.homeBonus(plane, c.id);
+      const mult = (c.id === featured ? 1.5 : 1) * home * (1 + st.ticketPct);
       const vips = s.vips.filter((v) => v.demand?.countryId === c.id);
       const rows = G.destinationsFor(s.seed, c.id, now).map((d: Destination) => {
         const can = G.canFly(s, plane, d);
         const mod = G.MODIFIER_INFO[d.modifier];
         const coins = G.ticketIncome(d.distance, pax, st.comfort) * mod.coins * mult;
-        const res = G.resourceIncome(pax, c.ring) * mod.resource;
-        const why = can.ok ? (pax < 1 ? 'Aucun passager au hall.' : false) : can.error === 'Autonomie insuffisante.' ? `Autonomie insuffisante : ${d.distance} km demandés, l’avion fait ${Math.floor(st.range)} km.` : can.error;
+        const res = G.resourceIncome(pax, c.ring) * mod.resource * home;
+        const why = can.ok ? (pax < 1 ? 'Aucun passager au terminal.' : false) : can.error === 'Autonomie insuffisante.' ? `Autonomie insuffisante : ${d.distance} km demandés, l’avion fait ${Math.floor(st.range)} km.` : can.error;
         const durSec = G.flightDuration(d.distance, st.speed);
         const ev = d.modifier === 'mystere' ? 100 : Math.round(G.eventChance(durSec) * 100);
         const conds = [
@@ -2317,7 +2457,7 @@ export class App {
           `<small>≈ +${fmt(coins)} 🪙 · +${fmt(res)} ${c.resource.emoji}</small></div>${button({ act: 'send', args: [planeUid, d], label: '🛫', sub: 'Décoller', kind: 'main', small: true, why })}</div>`;
       });
       const vipNote = vips.length ? `<small class="vipnote">${vips.map((v) => vipPic(v.defId)).join('')} ${vips.length} VIP embarquera s’il part vers ${c.name}</small>` : '';
-      return `<div class="country"><div class="chead"><b>${c.emoji} ${c.name}</b>${c.id === featured ? chip('À la une ×1,5', 'gold') : ''}<small>${c.resource.emoji} ${c.resource.name}</small></div>${vipNote}${rows.join('')}</div>`;
+      return `<div class="country"><div class="chead"><b>${c.emoji} ${c.name}</b>${c.id === featured ? chip('À la une ×1,5', 'gold') : ''}${home > 1 ? chip('🏠 +25 %', 'ok') : ''}<small>${c.resource.emoji} ${c.resource.name}</small></div>${vipNote}${rows.join('')}</div>`;
     });
     return sheetHead(`🛫 Où envoyer ${esc(plane.name)} ?`, `${pax} passagers à bord · autonomie ${Math.floor(st.range)} km · confort ${dec(st.comfort)}`) + groups.join('') +
       `<p class="sub">Nouvelles destinations dans ${dur(G.msUntilNewDestinations(now))}. Les gains affichés sont estimés.</p>`;
@@ -2343,19 +2483,9 @@ export class App {
       else if (r.event!.outcome) html += `<p class="note">${esc(r.event!.outcome.text)}</p>`;
     }
     html += `<div class="rewards"><span>🪙<b>+${fmt(r.coins + r.vipCoins)}</b></span><span>${c.resource.emoji}<b>+${fmt(r.resource + r.vipResource)}</b></span><span>⭐<b>+${r.xp} XP</b></span>${r.vipMiles ? `<span>✈️<b>+${r.vipMiles}</b></span>` : ''}</div>`;
+    if (r.parts) html += `<p class="note ok">🔩 +${r.parts.n} pièce(s) de ${esc(PLANE_BY_ID[r.parts.modelId].name)} : ${this.state.parts[r.parts.modelId] ?? 0}/${G.partsFor(this.state, r.parts.modelId)}</p>`;
     for (const v of r.vips) html += `<p class="note ${v.satisfied ? 'ok' : 'warn'}">${vipPic(v.defId)} ${esc(VIP_BY_ID[v.defId].name)} : ${v.satisfied ? 'ravi !' : esc(v.reason ?? 'déçu')}</p>`;
     return html + (r.doubled ? '' : button({ act: 'doubleReport', args: [r.id], label: '📺 Doubler la récolte', sub: 'Pub', kind: 'ad', wide: true })) + button({ act: 'close', label: 'Super !', kind: 'main', wide: true });
-  }
-
-  private planeShopSheet(): string {
-    const s = this.state;
-    return sheetHead('🛒 Concession', `Portes occupées : ${s.planes.length}/${G.gateCount(s)}`) +
-      PLANE_MODELS.map((m) => {
-        const img = planeSnapshot(m.id);
-        return `<div class="card shopplane">${img ? `<img src="${img}" alt="">` : ''}<div class="grow"><b>${esc(m.name)}</b>` +
-          `<div class="chips">${chip(`👥 ${m.capacity}`)}${chip(`💨 ${m.speed}`)}${chip(`🗺️ ${m.range} km`)}${chip(`🧩 ${m.slots}`)}</div></div>` +
-          button({ act: 'buyPlane', args: [m.id], label: 'Acheter', sub: `${fmt(m.price)} 🪙`, kind: 'main', small: true, why: s.level < m.level ? `Niveau ${m.level} requis` : lack(s.coins, m.price, 'pièces 🪙') }) + '</div>';
-      }).join('');
   }
 
   private countries(now: number): string {
@@ -2621,7 +2751,7 @@ function pic(url: string | undefined, fallback: string, cls: string): string {
 }
 const shopPic = (id: string, size = '') => pic(shopSnapshot(id), SHOP_BY_ID[id]?.emoji ?? '?', `shop ${size}`);
 const vipPic = (id: string, size = '') => pic(vipSnapshot(id), VIP_BY_ID[id]?.emoji ?? '?', `vp ${size}`);
-const planePic = (id: string) => pic(planeSnapshot(id), '✈️', 'plane lg');
+const planePic = (id: string) => pic(planeSnapshot(id, PLANE_BY_ID[id]?.elements[0] ?? 'neutre'), '✈️', 'plane lg');
 /** Capucine, the guide (plan de polish IP-24). */
 const guidePic = () => pic(guideSnapshot(), '💡', 'guide');
 

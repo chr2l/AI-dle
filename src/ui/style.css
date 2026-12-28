@@ -452,3 +452,30 @@ i.sb { position: absolute; top: 2px; right: 4px; min-width: 17px; height: 17px; 
 .dest .conds .cond { font-size: 12px; }
 .plane-hero { height: 112px; }
 .page { min-height: calc(100% - 4px); }
+
+/* --- Decoration, stars and plane collection --------------------------------- */
+button.stars { display: inline-flex; flex-flow: row nowrap; align-items: center; width: auto; background: none; border: 0; box-shadow: none; padding: 0 4px; min-height: 0; font-size: 17px; letter-spacing: 1px; color: #cfd3df; vertical-align: middle; }
+.stars .on { color: #f7b500; }
+.reward-big.stars { color: #cfd3df; letter-spacing: 4px; }
+.swatches { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px 6px; margin: 6px 0; }
+.swatches button { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 4px 2px; min-height: 48px; background: none; border: 0; box-shadow: none; }
+.swatches i { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; border: 3px solid var(--ink); background: var(--sw, #fff); font-style: normal; font-size: 16px; }
+.swatches .on i { outline: 3px solid #f7b500; outline-offset: 1px; }
+.swatches small { font-size: 11px; line-height: 1.1; text-align: center; }
+.shopplane { flex-wrap: wrap; }
+.shopplane .grow { min-width: 150px; }
+.shopplane .chips .chip { font-size: 11.5px; padding: 1px 7px; }
+.parts { display: flex; align-items: center; gap: 8px; }
+.parts .bar { flex: 1; }
+.series { display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 6px; margin-top: 6px; }
+.series span { display: flex; flex-direction: column; align-items: center; text-align: center; }
+.series img { width: 76px; height: 42px; object-fit: contain; border-radius: 8px; }
+.series i { display: grid; place-items: center; width: 76px; height: 42px; border-radius: 8px; background: #e6e8f0; color: #9aa0b5; font-style: normal; font-weight: 900; }
+.series small { font-size: 11px; line-height: 1.1; }
+button.land { display: flex; flex-flow: row; align-items: center; gap: 12px; width: 100%; text-align: left; margin-top: 8px; }
+.land .ticon { font-size: 30px; }
+.land .grow { display: flex; flex-direction: column; align-items: flex-start; }
+.land.on { outline: 4px solid #f7b500; }
+.chips.mid { justify-content: center; }
+.stars .on { display: inline-flex; }
+.shopplane > button { flex: 1 1 100%; }

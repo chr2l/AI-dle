@@ -20,12 +20,12 @@ describe('Version anglaise', () => {
   it('traduit les phrases avec emoji, nombres et valeurs', () => {
     setLang('en');
     expect(t('🛫 Envoyer en vol')).toBe('🛫 Send on a flight');
-    expect(t('Construire l’étage 9')).toBe('Build floor 9');
+    expect(t('Rallonger à 15 cases')).toBe('Extend to 15 tiles');
     expect(t('Collecter 3 vols')).toBe('Collect 3 flights');
     expect(t('Fiabilité 55 : 33 % de chances d’éviter un incident')).toBe('Reliability 55: 33% chance of avoiding an incident');
-    expect(t('Votre tour · 8/33 étages')).toBe('Your tower · 8/33 floors');
+    expect(t('Rentré de Tempo-Port')).toBe('Back from Tempo-Port');
     expect(t('En vol vers 🎵 Tempo-Port')).toBe('Flying to 🎵 Tempo-Port');
-    expect(t('Niveau {level} · {floors} étages', { level: 3, floors: 5 })).toBe('Level 3 · 5 floors');
+    expect(t('Niveau {level} · {floors} salles', { level: 3, floors: 5 })).toBe('Level 3 · 5 rooms');
   });
 
   it('laisse le texte inconnu en français', () => {

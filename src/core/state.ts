@@ -1,6 +1,7 @@
 import { gameStarterLayout } from './city';
 import { COUNTRIES } from './data/countries';
 import { PLANE_BY_ID } from './data/planes';
+import type { TerrainId } from './data/terrains';
 import { FIRST_NAMES } from './data/crew';
 import { weekIndex } from './formulas';
 import { hashString } from './rng';
@@ -26,8 +27,10 @@ export function defaultPlayerName(seed: number): string {
   return `${FIRST_NAMES[seed % FIRST_NAMES.length]} ${(seed % 900) + 100}`;
 }
 
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 
+/** Rows of plots added to the land by each airport opened before, up to this many. */
+export const MAX_EXTRA_LAND = 3;
 export const STARTING_COINS = 300;
 export const STARTING_MILES = 10;
 
@@ -53,7 +56,7 @@ export function newPlane(uidStr: string, modelId: string, name: string, color: s
   };
 }
 
-export function createInitialState(now: number, seed = Math.floor(Math.random() * 2 ** 31)): GameState {
+export function createInitialState(now: number, seed = Math.floor(Math.random() * 2 ** 31), terrain: TerrainId = 'plaine', airports = 0): GameState {
   const resources = Object.fromEntries(COUNTRIES.map((c) => [c.id, 0])) as Record<CountryId, number>;
   return {
     version: SAVE_VERSION,
@@ -68,12 +71,14 @@ export function createInitialState(now: number, seed = Math.floor(Math.random() 
     resources,
 
     floors: [],
-    city: gameStarterLayout(),
+    city: gameStarterLayout(terrain, seed, Math.min(MAX_EXTRA_LAND, airports)),
     plans: [],
 
     lounge: { level: 1, passengers: 0 },
 
     planes: [newPlane('plane_1', 'coucou', 'Coucou 1', PLANE_BY_ID.coucou.color)],
+    museum: [],
+    parts: {},
     crew: [],
     vips: [],
     reports: [],
