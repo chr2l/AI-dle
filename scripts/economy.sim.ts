@@ -3,7 +3,6 @@
 // Run with `npm run simulate`. Not part of `npm test`.
 import { test } from 'vitest';
 import { COUNTRIES } from '../src/core/data/countries';
-import { PLANE_MODELS } from '../src/core/data/planes';
 import { RARITY_INFO, SHOP_BY_ID } from '../src/core/data/shops';
 import { TECHS } from '../src/core/data/research';
 import { VIP_BY_ID } from '../src/core/data/vips';
@@ -29,7 +28,7 @@ import {
   upgradeShop,
 } from '../src/core/engine';
 import { EVENT_BY_ID } from '../src/core/data/events';
-import { buildCost, flightDuration, hangarSize, maxFloors, planeUpgradeCost, recruitCost, researchCost, shopUpgradeCost, ticketIncome } from '../src/core/formulas';
+import { buildCost, flightDuration, planeUpgradeCost, recruitCost, researchCost, shopUpgradeCost, ticketIncome } from '../src/core/formulas';
 import { startFusion } from '../src/core/fusion';
 import { claimMission, update } from '../src/core/game';
 import { mulberry32 } from '../src/core/rng';
@@ -38,6 +37,12 @@ import { loungeCap, planeStats, totalShopRate } from '../src/core/stats';
 import type { Destination, GameState, StatKey } from '../src/core/types';
 import { useVip } from '../src/core/visitors';
 import { achievementViews, claimAchievement, claimDaily, claimQuest, claimQuestChest, questViews } from '../src/core/retention';
+import { BUILDINGS, canPlace, footprint, isStreet, PLOT, revision, suggestGate, suggestRoom, touching, type BuildingKind, type CityLayout } from '../src/core/city';
+import { buyPlot, canBuyPlot, cityPlace, cityPrice, cityStars, extendRunway, gateCount, gatePrice, lockReason, plotPrice, runwayLength, runwayUpgrade } from '../src/core/cityGame';
+import { DECOR_KINDS, MONUMENT_KINDS } from '../src/core/data/decor';
+import { PLANE_BY_ID, PLANE_MODELS } from '../src/core/data/planes';
+import { TERRAINS } from '../src/core/data/terrains';
+import { buildFromParts, deployPlane, startWorkshop, storePlane } from '../src/core/fleet';
 import { canFranchise, franchise, pendingStars } from '../src/core/prestige';
 
 const DAYS = 30;
@@ -69,6 +74,60 @@ function bestDestination(state: GameState, planeUid: string, now: number): Desti
     }
   }
   return best;
+}
+
+let roomCache: { city: CityLayout; rev: number; ok: boolean } | null = null;
+/** Whether one more room fits, computed again only when the land changes. */
+function hasRoom(city: CityLayout): boolean {
+  if (!roomCache || roomCache.city !== city || roomCache.rev !== revision(city)) roomCache = { city, rev: revision(city), ok: !!suggestRoom(city) };
+  return roomCache.ok;
+}
+
+/** Buys the plot nearest the terminal. */
+function buyBestPlot(state: GameState): boolean {
+  const city = state.city!;
+  const options: [number, number, number][] = [];
+  for (let pz = 0; pz * PLOT < city.depth; pz++)
+    for (let px = 0; px * PLOT < city.airsideX; px++) if (canBuyPlot(city, px, pz)) options.push([Math.abs(px - 4) + Math.abs(pz - 2), px, pz]);
+  options.sort((a, b) => a[0] - b[0]);
+  return options.length > 0 && buyPlot(state, options[0][1], options[0][2]).ok;
+}
+
+function buyGate(state: GameState): boolean {
+  const spot = suggestGate(state.city!);
+  return !!spot && cityPlace(state, { uid: 'new', kind: 'porte', ...spot }).ok;
+}
+
+/** Buys one decoration for a small share of the coins, beside the rooms. */
+function decorate(state: GameState) {
+  const kinds: BuildingKind[] = ['arbre', 'banc', 'parterre', 'fontaine', 'musee', ...DECOR_KINDS, ...MONUMENT_KINDS];
+  const kind = kinds
+    .filter((k) => !lockReason(state, k) && cityPrice(state, k) < state.coins * 0.04 && !(/musee|monument/.test(k) && state.city!.items.some((p) => p.kind === k)))
+    .sort(() => rng() - 0.5)[0];
+  if (!kind) return;
+  // Decorations go together, off the streets: a new one touches as many others as it can.
+  const others = state.city!.items.filter((p) => BUILDINGS[p.kind].aura).map(footprint);
+  const spots = [];
+  for (let i = 0; i < 60; i++) {
+    const p = { uid: 'new', kind, x: 4 + Math.floor(rng() * 13), z: 2 + Math.floor(rng() * 18), rot: 0 as const };
+    if (isStreet(p.x, p.z) || !canPlace(state.city!, p)) continue;
+    spots.push({ p, n: others.filter((r) => touching(r, footprint(p))).length });
+  }
+  spots.sort((a, b) => b.n - a.n);
+  if (spots[0]) cityPlace(state, spots[0].p);
+}
+
+/** Assembles, crosses and swaps planes so the best ones fly. */
+function manageFleet(state: GameState, now: number) {
+  for (const id of Object.keys(state.parts)) if (!state.dex.planes.includes(id)) buildFromParts(state, id);
+  for (const m of PLANE_MODELS.filter((x) => x.source === 'atelier' && !state.dex.planes.includes(x.id))) if (startWorkshop(state, m.id, now).ok) break;
+  const flyable = (id: string) => PLANE_BY_ID[id].level <= state.level && PLANE_BY_ID[id].runway <= runwayLength(state);
+  const value = (id: string) => PLANE_BY_ID[id].price;
+  for (const p of [...state.museum].filter((x) => flyable(x.modelId)).sort((a, b) => value(b.modelId) - value(a.modelId))) {
+    if (deployPlane(state, p.uid).ok) continue;
+    const worst = state.planes.filter((x) => !x.flight).sort((a, b) => value(a.modelId) - value(b.modelId))[0];
+    if (worst && value(p.modelId) > value(worst.modelId) * 2) deployPlane(state, p.uid, worst.uid);
+  }
 }
 
 const milesFrom: Record<string, number> = {};
@@ -121,15 +180,28 @@ function playSession(state: GameState, now: number, leaving: boolean) {
     }
   });
 
+  if (leaving) {
+    if (state.floors.length >= 12) decorate(state);
+    manageFleet(state, now);
+  }
+
   // Spending, cheapest useful thing first, a few times.
   for (let k = 0; k < 60; k++) {
     const options: { cost: number; act: () => boolean }[] = [];
-    if (state.floors.length < maxFloors(state.level) && !state.floors.some((f) => f.buildEndsAt))
-      options.push({ cost: buildCost(state.floors.length + 1) * 0.7, act: () => buildFloor(state, now).ok });
-    if (state.planes.length < hangarSize(state.level)) {
-      const model = [...PLANE_MODELS].reverse().find((m) => m.level <= state.level && m.price > 0);
-      if (model) options.push({ cost: model.price, act: () => buyPlane(state, model.id, rng).ok });
-    }
+    if (!state.floors.some((f) => f.buildEndsAt))
+      if (hasRoom(state.city!)) options.push({ cost: buildCost(state.floors.length + 1) * 0.7, act: () => buildFloor(state, now).ok });
+    const best = PLANE_MODELS
+      .filter((m) => m.source === 'concession' && m.price > 0 && m.level <= state.level && m.runway <= runwayLength(state) && m.elements.every((e) => state.discovered.includes(e)))
+      .sort((a, b) => b.price - a.price)[0];
+    if (state.planes.length < gateCount(state)) {
+      if (best) options.push({ cost: best.price, act: () => buyPlane(state, best.id, rng).ok });
+    } else if (best && !state.museum.some((p) => p.modelId === best.id) && state.planes.some((p) => PLANE_BY_ID[p.modelId].price * 4 < best.price))
+      options.push({ cost: best.price * 2, act: () => buyPlane(state, best.id, rng).ok });
+    const runway = runwayUpgrade(state);
+    if (runway && state.level >= (runway.len === 15 ? 8 : 11)) options.push({ cost: runway.price, act: () => extendRunway(state).ok });
+    if (state.planes.length < gateCount(state)) { /* a gate waits for its plane */ }
+    else if (state.planes.length < 8) options.push({ cost: gatePrice(state), act: () => buyGate(state) });
+    if (!hasRoom(state.city!)) options.push({ cost: plotPrice(state) * 0.5, act: () => buyBestPlot(state) });
     const seats = state.planes.length * 3;
     if (state.crew.length < seats) options.push({ cost: recruitCost(state.level), act: () => recruit(state, 'coins', now, rng).ok });
     if (state.lounge.passengers >= loungeCap(state) - 1)
@@ -178,10 +250,13 @@ test('economy pacing', () => {
   const levelAt: Record<number, number> = {};
   const end = T0 + DAYS * 24 * 3600 * 1000;
   let nextReport = T0 + 6 * 3600 * 1000;
-  for (let now = T0; now <= end; now += STEP_S * 1000) {
+  // Nothing is decided between two sessions: one step a minute is enough there.
+  let step = STEP_S;
+  for (let now = T0; now <= end; now += step * 1000) {
     const minuteOfDay = ((now - T0) / 60000) % (24 * 60);
     const awake = minuteOfDay < 16 * 60;
     const inSession = awake && minuteOfDay % GAP_MIN < SESSION_MIN;
+    step = inSession ? STEP_S : 60;
     update(state, now, rng);
     if (inSession) {
       const leaving = minuteOfDay % GAP_MIN >= SESSION_MIN - STEP_S / 60;
@@ -192,7 +267,9 @@ test('economy pacing', () => {
       for (const a of achievementViews(state)) if (a.done && !a.claimed) claimAchievement(state, a.def.id);
       // Franchise once it at least doubles the stars (min. 3).
       if (canFranchise(state).ok && pendingStars(state) >= Math.max(3, state.prestige.stars)) {
-        const res = franchise(state, now);
+        // The fleet moves to the museum first, to keep it.
+        for (const p of [...state.planes]) storePlane(state, p.uid);
+        const res = franchise(state, now, TERRAINS[(state.prestige.count + 1) % 4].id);
         if (res.ok) {
           franchises.push(`${((now - T0) / 3600000).toFixed(0)} h (niv ${state.level}, +${pendingStars(state)} ⭐)`);
           state = res.value;
@@ -210,7 +287,8 @@ test('economy pacing', () => {
           `${totalShopRate(state).toFixed(1).padStart(6)} 🪙/s`,
           `🪙 ${Math.floor(state.coins).toString().padStart(9)}`,
           `✈️ ${String(state.miles).padStart(4)}`,
-          `avions ${state.planes.map((p) => p.modelId).join(',')}`,
+          `avions ${state.planes.map((p) => p.modelId).join(',')} + ${state.museum.length} au musée, ${state.dex.planes.length}/30 modèles`,
+          `${'★'.repeat(cityStars(state))}`,
           `équipage ${state.crew.length}`,
           `pays ${state.discovered.length}`,
           `recherches ${state.research.length}`,

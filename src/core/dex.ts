@@ -3,7 +3,7 @@
 // airport, planes from every model ever owned, events from every event met.
 import { COUNTRIES } from './data/countries';
 import { EVENTS, SEASON_EVENTS } from './data/events';
-import { PLANE_MODELS } from './data/planes';
+import { PLANE_MODELS, type PlaneModel } from './data/planes';
 import { SEASONS } from './data/seasons';
 import { RARITY_INFO, SEASON_SHOPS, SHOPS } from './data/shops';
 import { VIPS } from './data/vips';
@@ -62,6 +62,14 @@ function shopHint(id: string): string {
   return `${where} · ${RARITY_INFO[def.rarity].name}`;
 }
 
+/** Where to find a plane. */
+export function planeHint(m: PlaneModel): string {
+  const where = m.elements.map((e) => COUNTRY_NAME[e]).join(' + ');
+  if (m.source === 'pieces') return `Pièces détachées : vols vers ${where}`;
+  if (m.source === 'atelier') return `Atelier : ${where}`;
+  return where ? `Concession · ${where} · niv. ${m.level}` : `Concession · niv. ${m.level}`;
+}
+
 export function dexView(state: GameState): DexSection[] {
   recordSeen(state);
   const owned = (id: string) => state.floors.filter((f) => f.shop?.defId === id).length;
@@ -93,7 +101,8 @@ export function dexView(state: GameState): DexSection[] {
       entries: PLANE_MODELS.map((m) => ({
         id: m.id, name: m.name, emoji: '✈️',
         seen: state.dex.planes.includes(m.id), count: state.planes.filter((p) => p.modelId === m.id).length,
-        hint: `Niveau ${m.level}`,
+        rarity: m.rarity,
+        hint: planeHint(m),
       })),
     },
     {

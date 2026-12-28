@@ -9,7 +9,7 @@ import { buildFloorModel } from '../render/models/floor';
 import { buildPlaneModel } from '../render/models/plane';
 import { buildFigure, buildVipModel, GUIDE_LOOK, VIP_LOOKS } from '../render/models/vip';
 import { PixelRenderer } from '../render/pixelRenderer';
-import { meshFromGrid } from '../render/tower';
+import { meshFromGrid } from '../render/meshes';
 import type { VoxelGrid } from '../render/voxel';
 
 const cache = new Map<string, string>();
@@ -61,7 +61,7 @@ function render(key: string, build: () => VoxelGrid | undefined, width: number, 
 
 export function planeSnapshot(modelId: string, livery: Element = 'neutre'): string | undefined {
   const model = PLANE_BY_ID[modelId];
-  return render(`plane:${modelId}:${livery}`, () => model && buildPlaneModel(model, livery), 240, 130, 0.8);
+  return render(`plane:${modelId}:${livery}`, () => model && buildPlaneModel(model, livery), 240, 130, 1.05);
 }
 
 export function vipSnapshot(id: string): string | undefined {

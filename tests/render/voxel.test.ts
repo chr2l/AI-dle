@@ -3,7 +3,6 @@ import { Vector3 } from 'three';
 import { PLANE_MODELS } from '../../src/core/data/planes';
 import { SHOPS } from '../../src/core/data/shops';
 import { VIPS } from '../../src/core/data/vips';
-import { buildLobbyModel, buildRoofModel } from '../../src/render/models/building';
 import { buildFloorModel, FLOOR } from '../../src/render/models/floor';
 import { buildPlaneModel } from '../../src/render/models/plane';
 import { buildVipModel, VIP_LOOKS, VIP_SIZE } from '../../src/render/models/vip';
@@ -72,9 +71,7 @@ describe('models', () => {
     expect(Array.from(a.cells)).not.toEqual(Array.from(b.cells));
   });
 
-  it('builds lobby, roof, construction floor and every plane', () => {
-    expect(buildLobbyModel().count()).toBeGreaterThan(0);
-    expect(buildRoofModel().count()).toBeGreaterThan(0);
+  it('builds the construction floor and every plane', () => {
     expect(buildFloorModel({ building: true, seed: 1 }).count()).toBeGreaterThan(0);
     for (const model of PLANE_MODELS) {
       const plane = buildPlaneModel(model, 'tropicalia');

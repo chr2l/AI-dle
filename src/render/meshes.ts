@@ -1,34 +1,10 @@
 import { Group, Mesh } from 'three';
-import { buildLobbyModel, buildRoofModel } from './models/building';
-import { buildFloorModel, FLOOR, type FloorModelOptions } from './models/floor';
 import { buildVipModel, VIP_SIZE } from './models/vip';
 import { voxelMaterial } from './pixelRenderer';
 import { buildGeometry, VoxelGrid } from './voxel';
 
 export function meshFromGrid(grid: VoxelGrid): Mesh {
   return new Mesh(buildGeometry(grid), voxelMaterial);
-}
-
-/** World y of the slab of a floor (0 = lobby). */
-export const floorY = (index: number) => index * FLOOR.height;
-
-/**
- * Stacks lobby, floors (bottom to top) and roof. Each floor's slab is the
- * ceiling of the one below.
- */
-export function buildTower(floors: Omit<FloorModelOptions, 'seed'>[]): Group {
-  const group = new Group();
-  group.add(meshFromGrid(buildLobbyModel()));
-  floors.forEach((opts, i) => {
-    const mesh = meshFromGrid(buildFloorModel({ ...opts, seed: i + 1 }));
-    mesh.position.y = floorY(i + 1);
-    mesh.name = `floor-${i + 1}`;
-    group.add(mesh);
-  });
-  const roof = meshFromGrid(buildRoofModel());
-  roof.position.y = floorY(floors.length + 1);
-  group.add(roof);
-  return group;
 }
 
 export const VIP_SPACING = { x: VIP_SIZE.width + 2, z: VIP_SIZE.depth + 6 } as const;

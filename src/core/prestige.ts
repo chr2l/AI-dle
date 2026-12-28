@@ -2,6 +2,7 @@
 import { type Result } from './engine';
 import { FRANCHISE_LEVEL, allianceStars } from './formulas';
 import { createInitialState } from './state';
+import type { TerrainId } from './data/terrains';
 import type { GameState } from './types';
 
 /** Stars the player would gain by opening a franchise now. */
@@ -10,26 +11,30 @@ export function pendingStars(state: GameState): number {
 }
 
 export function canFranchise(state: GameState): Result<number> {
-  if (state.level < FRANCHISE_LEVEL) return { ok: false, error: `La Franchise se débloque au niveau ${FRANCHISE_LEVEL}.` };
+  if (state.level < FRANCHISE_LEVEL) return { ok: false, error: `Le nouvel aéroport se débloque au niveau ${FRANCHISE_LEVEL}.` };
   const stars = pendingStars(state);
   if (stars < 1) return { ok: false, error: 'Pas encore assez de pièces gagnées pour une nouvelle étoile.' };
   return { ok: true, value: stars };
 }
 
 /**
- * Starts over in a new city. Kept: Alliance stars, Miles, legendary crew,
+ * Starts over on the land chosen. Kept: Alliance stars, Miles, legendary crew,
+ * planes at the museum, plane parts,
  * Carnet VIP, album, achievements, lifetime stats, daily streak and quests,
  * seasonal progress, friends and friend code, Dex and box pity,
  * colors, onboarding progress. Everything else restarts.
  */
-export function franchise(state: GameState, now: number): Result<GameState> {
+export function franchise(state: GameState, now: number, terrain: TerrainId = 'plaine'): Result<GameState> {
   const check = canFranchise(state);
   if (!check.ok) return check;
-  const next = createInitialState(now, state.seed + 1);
+  const next = createInitialState(now, state.seed + 1, terrain, state.prestige.count + 1);
   const legends = state.crew.filter((c) => c.rarity === 'L').map((c) => ({ ...c, planeUid: undefined }));
   Object.assign(next, {
     miles: state.miles,
     crew: legends,
+    // The collection moves along: planes at the museum as they are, parts too.
+    museum: state.museum.map((p) => ({ ...p, crew: {}, flight: undefined })),
+    parts: state.parts,
     carnet: state.carnet,
     album: state.album,
     achievements: state.achievements,

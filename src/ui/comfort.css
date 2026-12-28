@@ -13,10 +13,9 @@ textarea#savecode { width: 100%; margin: 10px 0; padding: 10px; font: 600 12px/1
 textarea#savecode:focus { outline: none; box-shadow: 0 0 0 4px var(--accent); }
 
 /* --- Touch areas: small visuals keep a 44 px hit zone ---------------------- */
-button.info, .jquests, .lvl, .liftb, button.x { position: relative; }
+button.info, .jquests, .lvl, button.x { position: relative; }
 button.info::after, button.x::after { content: ''; position: absolute; inset: -8px; }
 .jquests::after, .lvl::after { content: ''; position: absolute; inset: -8px 0; }
-.liftb::after { content: ''; position: absolute; inset: -4px; }
 .seg button { min-height: 44px; }
 button:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
 
@@ -29,7 +28,7 @@ button .c, .jhint, #tabs button { font-size: 13px; }
 /* --- Reduced animations (phone setting or Réglages) ----------------------- */
 .calm *, .calm *::before, .calm *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; scroll-behavior: auto !important; }
 
-/* --- Large text: panels and sheets scale up, the HUD and tower stay put ---- */
+/* --- Large text: panels and sheets scale up, the HUD and scene stay put ---- */
 [data-text="large"] #panel, [data-text="large"] #modal .card, [data-text="large"] #guide { zoom: 1.15; }
 
 /* --- Reminder kinds (Réglages) --------------------------------------------- */

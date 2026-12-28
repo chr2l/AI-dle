@@ -21,6 +21,7 @@ import {
   guideTip,
 } from './formulas';
 import { type Rng, pick, uid } from './rng';
+import { cityStars, STAR_VIP } from './cityGame';
 import { featuredMult } from './destinations';
 import { countryVipDemand, decoBonuses } from './stats';
 import type { CountryId, GameState } from './types';
@@ -36,7 +37,7 @@ function dueChecks(last: number, now: number, periodSec: number): [number, numbe
 }
 
 function spawnVips(state: GameState, now: number, rng: Rng) {
-  const chanceMult = 1 + decoBonuses(state).vipChancePct;
+  const chanceMult = 1 + decoBonuses(state).vipChancePct + STAR_VIP * (cityStars(state) - 1);
   const shops = state.floors.map((f) => f.shop && SHOP_BY_ID[f.shop.defId]).filter((d) => !!d);
   const waiting = () => state.vips.filter((v) => v.expiresAt > now).length;
 
@@ -127,7 +128,7 @@ export function guidePassenger(state: GameState, floor: number, now: number, rng
   const guide = state.guide;
   if (!guide || guide.expiresAt <= now) return fail('Aucun passager à guider.');
   delete state.guide;
-  if (floor !== guide.floor) return fail('Mauvais étage, le passager est reparti vexé.');
+  if (floor !== guide.floor) return fail('Mauvaise salle, le passager est reparti vexé.');
   const coins = guideTip(guide.floor);
   const miles = rng() < GUIDE_MILE_CHANCE ? 1 : 0;
   state.coins += coins;

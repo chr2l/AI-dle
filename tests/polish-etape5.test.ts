@@ -44,8 +44,8 @@ describe('profil', () => {
     expect(daysPlayed(s, now + 3 * 86_400_000)).toBe(4);
     const labels = careerLines(s, now).map((l) => l.label);
     expect(labels).toContain('Pièces gagnées');
-    expect(labels).not.toContain('Franchises');
+    expect(labels).not.toContain('Nouveaux aéroports');
     s.prestige.count = 2;
-    expect(careerLines(s, now).find((l) => l.label === 'Franchises')?.value).toBe(2);
+    expect(careerLines(s, now).find((l) => l.label === 'Nouveaux aéroports')?.value).toBe(2);
   });
 });

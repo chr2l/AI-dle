@@ -2,6 +2,7 @@
 import { MISSIONS, type MissionDef } from './data/missions';
 import { recordSeen } from './dex';
 import { type Result, type TickResult, finishBuild, restockExpress, tick } from './engine';
+import { tickWorkshop } from './fleet';
 import { rushCost } from './formulas';
 import type { Rng } from './rng';
 import type { GameState } from './types';
@@ -11,6 +12,8 @@ import { spawnVisitors } from './visitors';
 export function update(state: GameState, now: number, rng: Rng = Math.random): TickResult {
   const result = tick(state, now);
   spawnVisitors(state, now, rng);
+  const crossed = tickWorkshop(state, now);
+  if (crossed) result.crossed = crossed.modelId;
   recordSeen(state);
   return result;
 }
@@ -39,6 +42,7 @@ export type RushTarget =
   | { kind: 'build' }
   | { kind: 'research' }
   | { kind: 'fusion' }
+  | { kind: 'workshop' }
   | { kind: 'restock'; floor: number }
   | { kind: 'flight'; planeUid: string }
   | { kind: 'repair'; planeUid: string };
@@ -52,6 +56,8 @@ function rushEnd(state: GameState, target: RushTarget): number | undefined {
       return state.researching?.endsAt;
     case 'fusion':
       return state.fusion?.endsAt;
+    case 'workshop':
+      return state.workshop?.endsAt;
     case 'restock':
       return state.floors[target.floor]?.shop?.restock?.endsAt;
     case 'flight':
@@ -82,6 +88,9 @@ export function rush(state: GameState, target: RushTarget, now: number): Result 
       break;
     case 'fusion':
       state.fusion!.endsAt = now;
+      break;
+    case 'workshop':
+      state.workshop!.endsAt = now;
       break;
     case 'flight':
       state.planes.find((p) => p.uid === target.planeUid)!.flight!.endsAt = now;

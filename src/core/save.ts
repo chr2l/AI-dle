@@ -1,7 +1,9 @@
 // Versioned local save (GDD §16).
 import { SAVE_VERSION, createInitialState, emptyStats } from './state';
 import type { GameState } from './types';
-import { cityFromFloors, ensureCity } from './cityGame';
+import { cityFromFloors, fillCity, topUpGates } from './cityGame';
+import { oldHangarSize } from './formulas';
+import { grantRunway } from './fleet';
 
 export const SAVE_KEY = 'idleport.save';
 /** Previous good save, kept in case the latest write is cut short. */
@@ -18,6 +20,14 @@ const MIGRATIONS: Record<number, (raw: Record<string, unknown>) => void> = {
   // 1 → 2: the tower becomes a flat airport; every floor gets its room around the terminal.
   1: (raw) => {
     raw.city = cityFromFloors(Array.isArray(raw.floors) ? raw.floors.length : 0);
+  },
+  // 2 → 3: gates replace the hangar; each plane keeps its place (see `deserialize`).
+  2: (raw) => {
+    raw.needsGates = true;
+  },
+  // 3 → 4: big planes need a longer runway; the fleet already owned gets the one it needs (see `deserialize`).
+  3: (raw) => {
+    raw.needsRunway = true;
   },
 };
 
@@ -42,7 +52,15 @@ export function deserialize(json: string, now: number): GameState | null {
   state.stats = { ...emptyStats(), ...state.stats };
   state.resources = { ...base.resources, ...state.resources };
   state.timers = { ...base.timers, ...state.timers };
-  ensureCity(state);
+  fillCity(state);
+  if (raw.needsGates) {
+    topUpGates(state, Math.max(state.planes.length, oldHangarSize(state.level)));
+    delete (state as { needsGates?: boolean }).needsGates;
+  }
+  if (raw.needsRunway) {
+    grantRunway(state);
+    delete (state as { needsRunway?: boolean }).needsRunway;
+  }
   return state;
 }
 

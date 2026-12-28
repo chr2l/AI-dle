@@ -123,7 +123,7 @@ export const EVENTS: EventDef[] = [
     options: [
       {
         label: "L'adopter", chance: 0.6,
-        success: { text: 'Il devient la mascotte du hall ! +15 ⭐', rep: 15 },
+        success: { text: 'Il devient la mascotte du terminal ! +15 ⭐', rep: 15 },
         fail: { text: 'Il a mangé tous les plateaux-repas : −15 %.', coinsMult: -0.15 },
       },
       { label: 'Le relâcher', chance: 1, success: { text: 'Il revient avec des coquillages en remerciement (+30 %).', resourceMult: 0.3 } },

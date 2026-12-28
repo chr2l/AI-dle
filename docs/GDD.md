@@ -1,21 +1,22 @@
 # IdlePort — Game Design Document (v1)
 
-> Jeu mobile idle **vertical**, en **voxel 3D « cube art »** (vue isométrique, style pixel art en option).
-> Le joueur gère un aéroport qui grandit étage par étage, ouvre des magasins tirés au sort,
+> Jeu mobile idle en format **portrait**, en **voxel 3D « cube art »** (vue isométrique, style pixel art en option).
+> Le joueur bâtit et décore son aéroport sur un terrain, ouvre des magasins tirés au sort,
+> collectionne des avions,
 > recrute un équipage, améliore ses avions et les envoie vers une carte imaginaire de plus en plus lointaine.
 
 Références assumées :
 
 | Jeu | Ce qu'on reprend |
 |---|---|
-| **Tiny Tower Vegas** | La tour qui monte étage par étage, un magasin par étage, réapprovisionnement chronométré, VIP à pouvoir instantané, rythme « je reviens toutes les 10 min » |
+| **Tiny Tower Vegas** | Un magasin par salle, réapprovisionnement chronométré, VIP à pouvoir instantané, rythme « je reviens toutes les 10 min » |
 | **Monster Legends** | Collection avec raretés (C/R/E/L) et **éléments**, **fusion** aléatoire (≈ breeding), équipes construites selon les affinités, carte d'aventure en anneaux de difficulté |
 
 ---
 
 ## 1. Piliers
 
-1. **Une tour vivante** : chaque étage est un petit diorama voxel animé (passagers, vendeurs, couleurs du pays d'origine).
+1. **Un aéroport à soi** : on place ses salles, ses portes et ses décors où l'on veut, et la position compte (§24).
 2. **Le hasard qui fait rêver** : on ne choisit pas son magasin, on le **tire** ; on peut **fusionner** deux magasins pour viser une recette rare.
 3. **Partir loin, ramener l'exotisme** : chaque pays visité enrichit l'aéroport (magasins, déco, modules d'avion, passagers spéciaux).
 4. **Rythme mixte** : idle (ventes, vols, recherche continuent hors ligne) + actif (réappro, guider les passagers, choix d'événements).
@@ -25,7 +26,7 @@ Références assumées :
 ## 2. Boucles de jeu
 
 ```
-            ┌──────────── MAGASINS (tour) ────────────┐
+            ┌──────────── MAGASINS ───────────────────┐
             │ vendent en continu  →  PIÈCES            │
             │ attirent des VIP    →  demandes de vol   │
             └───────▲───────────────────────┬──────────┘
@@ -38,11 +39,11 @@ Références assumées :
 
 | Échelle | Boucle |
 |---|---|
-| ~30 s | Guider un passager à son étage (pourboire), collecter un avion, réapprovisionner un rayon court |
-| ~5-30 min | Vols anneaux 1-2, réappro moyen, construction d'étage, recherche |
+| ~30 s | Guider un passager à son magasin (pourboire), collecter un avion, réapprovisionner un rayon court |
+| ~5-30 min | Vols anneaux 1-2, réappro moyen, construction de salle, recherche |
 | ~1-6 h | Vols lointains, réappro long, fusion légendaire, gains hors ligne |
 | Jours | Cadeau quotidien, quêtes du jour, montée de niveau, déblocage des anneaux, collections (VIP, album, équipage) |
-| Semaines → mois | Pays à l'honneur, succès, Franchise (prestige infini) |
+| Semaines → mois | Pays à l'honneur, succès, nouveaux aéroports (prestige infini), collection des 30 avions |
 
 ---
 
@@ -53,29 +54,26 @@ Références assumées :
 | **Pièces** | 🪙 | Ventes des magasins, billets, pourboires, événements | Étages, améliorations, avions, recrutement standard, recherche |
 | **Miles** (monnaie premium) | ✈️ | Missions, quêtes du jour, cadeau quotidien, succès, VIP, événements rares, pubs, achats | Accélérer, recrutement premium, relancer un tirage |
 | **Ressources régionales** | 🎶 🐚 … | Vols vers le pays correspondant | Recherche du pays |
-| **Réputation (XP)** | ⭐ | Construire, voler, VIP, recherche | Niveau d'aéroport → débloque anneaux, étages, avions |
+| **Réputation (XP)** | ⭐ | Construire, voler, VIP, recherche | Niveau d'aéroport → débloque anneaux et avions |
 
 **Accélérer avec des Miles** : tout chrono (chantier, réappro, recherche, fusion, vol, réparation) se termine immédiatement pour **1 ✈️ par tranche de 10 min restantes** (minimum 1). Une recherche de 15 min coûte donc 2 ✈️, un réappro « Gros » 2 ✈️.
 
-**Départ** : 300 🪙, 10 ✈️, niveau 1, aucun étage, un Coucou sans équipage, salle d'embarquement niveau 1 (30 places). Le premier étage (150 🪙) est donc abordable tout de suite, le second (218 🪙) demande les premières ventes.
+**Départ** : 300 🪙, 10 ✈️, niveau 1, aucune salle, un Coucou sans équipage, terminal niveau 1. La première salle (150 🪙) est donc abordable tout de suite, la deuxième (218 🪙) demande les premières ventes.
 
 ---
 
-## 4. L'aéroport-tour
+## 4. L'aéroport et ses magasins
 
-### 4.1 Structure (de bas en haut)
-- **Tarmac** (sol) : places de parking = capacité du hangar. Les avions décollent/atterrissent ici.
-- **Hall (RDC)** : les passagers arrivent, la **salle d'embarquement** stocke ceux qui attendent un vol. Les décorations du hall s'y affichent.
-- **Étages 1..N** : un magasin par étage.
-- **Toit** : tour de contrôle + bouton « Construire un étage ».
+### 4.1 Structure
+Le terrain, les bâtiments, les portes et les décors sont décrits au §24. Dans le code et les sauvegardes, les salles s'appellent encore `floors`.
 
-### 4.2 Construire un étage
-- Coût : `150 × 1.45^(n-1)` pièces (n = numéro du futur étage).
-- Durée : `15 s × n^1.3` (max 6 h, jamais atteint en pratique : l'étage 40 prend 30 min). Accélérable (Miles ou 📺 pub). Un seul chantier à la fois.
-- Étages max : `6 + 3 × niveau d'aéroport` (9 au départ). En fin de partie, c'est le **coût exponentiel** (étage 30 ≈ 7,2 M, étage 40 ≈ 295 M) qui freine, pas ce plafond.
+### 4.2 Construire une salle
+- Coût : `150 × 1.45^(n-1)` pièces (n = numéro de la future salle), 15 % de moins sur la plaine.
+- Durée : `15 s × n^1.3` (max 6 h ; la salle 40 prend 30 min). Accélérable (Miles ou 📺 pub). Un seul chantier à la fois.
+- Pas de plafond : c'est le **coût exponentiel** (salle 30 ≈ 7,2 M, salle 40 ≈ 295 M) et la place sur le terrain qui freinent.
 
 ### 4.3 Ouvrir un magasin (tirage)
-Étage vide → choisir une **catégorie** → tirage pondéré dans le **pool** de cette catégorie.
+Salle vide → choisir une **catégorie** → tirage pondéré dans le **pool** de cette catégorie.
 
 | Rareté | Poids | Revenu de base |
 |---|---|---|
@@ -86,8 +84,8 @@ Références assumées :
 
 - Catégories : 🍔 Restauration · 🛍️ Boutique · 🛋️ Détente · 🧳 Services · 🎮 Loisirs.
 - Le pool contient les magasins **neutres** + ceux des pays **découverts** (1er vol) et **recherchés**.
-- Le tirage **évite les magasins déjà présents** dans la tour tant que la catégorie en propose d'autres ; sinon un doublon peut sortir.
-- Relancer le tirage : 5 ✈️ ou 📺 pub (1 fois par étage), seulement tant que le magasin n'a jamais été réapprovisionné ni amélioré. La relance ne peut pas redonner le même magasin.
+- Le tirage **évite les magasins déjà présents** dans l'aéroport tant que la catégorie en propose d'autres ; sinon un doublon peut sortir.
+- Relancer le tirage : 5 ✈️ ou 📺 pub (1 fois par salle), seulement tant que le magasin n'a jamais été réapprovisionné ni amélioré. La relance ne peut pas redonner le même magasin.
 - On peut aussi poser un **plan** obtenu par fusion.
 
 ### 4.4 Réapprovisionnement (Tiny Tower)
@@ -109,33 +107,32 @@ Stock (en pièces) = `revenu/s × durée`. Hors ligne, les magasins vendent jusq
 ```
 revenu/s = base(rareté) × 1.25^(niveau-1) × (1 + 0.5 × (étoiles-1))
          × (1 + 0.1 × (niv. aéroport - 1))          // trafic
-         × (1 + 0.10 × voisins partageant un élément) // adjacence
-         × bonus déco / passifs
+         × emplacement                                // voisines, zone, porte, beauté, quartier (§24.2)
+         × passifs (recherche, albums, prestige)
 ```
 - **Niveau** (1-20) : `coût = base(rareté)×60 × 1.7^(niv-1)` (C 60, R 96, E 156, L 252 au niv 1).
 - **Étoiles** (1-5) : un doublon obtenu (tirage/fusion) ajoute une étoile.
-- **Adjacence** : on peut **échanger deux étages** gratuitement → personnalisation stratégique.
+- **Emplacement** : déplacer une salle est gratuit → personnalisation stratégique.
 
 ### 4.6 Fusion (Monster Legends)
 - Débloquée au niveau 3. Choisir 2 magasins (ils ne sont pas consommés).
 - Résultat possible : tout magasin dont les éléments ⊆ éléments(A) ∪ éléments(B), pondéré par rareté ; les magasins **à double élément** ne s'obtiennent **que** par fusion.
 - Coût : `300 × (rang A + rang B)` pièces (rang C=1…L=4). Durée : `2 min × (rang A + rang B)`.
-- Le résultat devient un **plan** (inventaire) → à poser sur un étage vide, ou à utiliser comme doublon (+1 étoile, sur un étage portant le même magasin).
+- Le résultat devient un **plan** (inventaire) → à poser dans une salle vide, ou à utiliser comme doublon (+1 étoile sur le même magasin).
 - Le résultat est tiré parmi **tous** les magasins compatibles, y compris ceux pas encore dans le pool du tirage : la fusion est un raccourci vers les magasins rares et épiques des pays. Exemple : Disquaire 🎵 + Bar à smoothies 🌴 → magasins neutres, de Mélodia, de Tropicalia, ou Beach party.
 - Une seule fusion à la fois. La recette est fixée (et payée) au lancement ; le plan arrive à la fin du chrono.
 
 ### 4.7 Passagers
-- Arrivées : `0.3 + 0.05 × magasins` passagers/s, vers la salle d'embarquement (cap `20 + 10 × niv. salle` + bonus déco, niveau de salle 1 au départ).
-- **Agrandir la salle** : `400 × 2^(niv-1)` 🪙, niveau max 10 (110 places). Utile quand la salle est pleine entre deux vols.
+- Arrivées : `0.3 + 0.05 × magasins` passagers/s, vers le terminal (cap `20 + 10 × niv. terminal`, +10 par porte ajoutée, + bonus déco).
+- **Agrandir le terminal** : `400 × 2^(niv-1)` 🪙, niveau max 10. Utile quand il est plein entre deux vols.
 - 🤳 Influenceuse : les arrivées comptent double pendant 10 min.
-- **Guider** (actif) : un passager apparaît parfois dans le hall avec une bulle « étage X » → tap → pourboire (`5 × étage`) et 5 % de chance de 1 ✈️.
-  - Un test toutes les 30 s : 25 % de chance qu'un passager apparaisse (s'il n'y en a pas déjà un), vers un étage qui a un magasin. Il attend 1 min.
-  - Se tromper d'étage le fait repartir sans pourboire.
+- **Guider** (actif) : un passager apparaît parfois au terminal et cherche un magasin → tap sur la salle → pourboire (`5 × numéro de la salle`) et 5 % de chance de 1 ✈️.
+  - Un test toutes les 30 s : 25 % de chance qu'un passager apparaisse (s'il n'y en a pas déjà un), vers une salle qui a un magasin. Il attend 1 min.
+  - Se tromper de salle le fait repartir sans pourboire.
 
 ### 4.8 Personnalisation
-- Couleur de mur par étage (palette de 8 teintes), couleur de façade et sol du hall (couleur libre). Tout est **gratuit** et instantané.
-- **Décorations du hall** (débloquées par la recherche) : visibles en 3D + bonus passif.
-- Ordre des étages (échange) → adjacences.
+- Décors, monuments, sols peints, livrées d'avions : voir §24. Déplacer, tourner et peindre sont **gratuits**.
+- Les **décorations de recherche** gardent leur bonus passif.
 
 ---
 
@@ -187,6 +184,8 @@ Non satisfait (mauvais pays, confort trop bas, module manquant) → rien, et le 
 Coût d'amélioration : `max(500, prix) × 0.15 × 1.5^niv`.
 
 ### 6.2 Flotte
+Les 5 avions neutres (les 25 autres, liés aux pays, sont au §24.5) :
+
 | Modèle | Vit. | Cap. | Autonomie | Confort | Fiab. | Modules | Prix | Niv. |
 |---|---|---|---|---|---|---|---|---|
 | Coucou | 300 | 8 | 800 | 1 | 50 | 1 | offert | 1 |
@@ -195,7 +194,7 @@ Coût d'amélioration : `max(500, prix) × 0.15 × 1.5^niv`.
 | Baleine | 800 | 60 | 6 000 | 3 | 65 | 2 | 250 000 | 10 |
 | Colibri Jet | 950 | 12 | 8 000 | 8 | 70 | 3 | 1.2 M | 14 |
 
-Hangar : `2 + ⌊niv. aéroport / 3⌋` places (3 au niv 3, 4 au niv 6…).
+Un avion en service par **porte** (§24.3) ; les autres attendent au musée. La piste doit être assez longue pour le modèle.
 
 **Réparation** (avion endommagé par un événement, il ne peut plus décoller) : `10 % × max(500, prix)` 🪙 et 10 min, ou 📺 pub instantanée. Réduite par la déco 🛩️ (−30 %) et le trait Économe (−25 %).
 
@@ -328,9 +327,9 @@ Découverte : le **premier vol** vers un pays ajoute son magasin commun au pool.
 ## 10. Progression d'aéroport
 - XP pour passer au niveau L+1 : `150 × L²` (150, 600, 1 350… 15 000 pour passer au 11).
 - Gains :
-  - **dépenser rapporte de la réputation** : chaque amélioration de magasin ou d'avion et chaque achat d'avion donne `√coût / 4` ⭐ ; un étage terminé donne `max(10 × n, √coût / 4)`. Les pièces se transforment ainsi toujours en progression, avec des rendements décroissants ;
+  - **dépenser rapporte de la réputation** : chaque amélioration de magasin ou d'avion et chaque achat d'avion donne `√coût / 4` ⭐ ; une salle terminée donne `max(10 × n, √coût / 4)`. Les pièces se transforment ainsi toujours en progression, avec des rendements décroissants ;
   - vol `5 × anneau`, VIP satisfait 40, recherche 30, réputation des événements.
-- Débloque : anneaux (1/4/8/13), étages (+3/niv), avions, hangar (+1 / 3 niv), fusion (niv 3).
+- Débloque : anneaux (1/4/8/13), avions, fusion (niv 3), nouvel aéroport (niv 12).
 
 ### 10.1 Progression entre pays
 
@@ -344,29 +343,34 @@ Découverte : le **premier vol** vers un pays ajoute son magasin commun au pool.
 Chaque avion qui ouvre un anneau est disponible **avant** l'anneau : le joueur l'achète et l'équipe en attendant le niveau.
 
 ### 10.2 Rythme mesuré (simulation)
-`npm run simulate` fait jouer un joueur scripté pendant 30 jours (Franchise dès qu'elle au moins double les étoiles, cadeaux, quêtes et succès réclamés) (sessions de 16 h par jour, gestion gloutonne : collecter, renvoyer, réapprovisionner, acheter le moins cher utile). Heures de jeu réelles pour atteindre chaque niveau :
+`npm run simulate` fait jouer un joueur scripté pendant 30 jours : sessions de 10 min toutes les 1 h 30, 16 h par jour, gestion gloutonne. Il construit, pose des décors, achète des parcelles et des portes, assemble et croise des avions, rallonge la piste et ouvre un nouvel aéroport dès que cela au moins double ses étoiles. Mesure du 28 décembre 2026, joueur assidu :
 
-| Profil | Niv 4 (anneau 2) | Niv 8 (anneau 3) | Niv 10 | Niv 13 (anneau 4) |
-|---|---|---|---|---|
-| Assidu (10 min toutes les 1 h 30) | 6 h | 33 h | 57 h | 252 h (10,5 jours ; la 1re Franchise, au niveau 12 vers 129 h, passe avant) |
-| Occasionnel (5 min toutes les 4 h) | 32 h | 124 h (5 jours) | 196 h (8 jours) | > 10 jours (mesure d'octobre 2026) |
+| Niveau | 4 | 8 | 10 | 12 | 15 | 18 | 20 |
+|---|---|---|---|---|---|---|---|
+| Heures de jeu réelles | 6 | 29 | 50 | 129 | 217 | 254 | 702 |
 
-Revenus du joueur assidu (mesure du 10 novembre 2026) : ~105 🪙/s après 6 h, ~1 400 🪙/s après 30 h, ~6 300 🪙/s au jour 4. Miles gagnés sans pub ni achat : surtout le Millionnaire et les événements rares (Noël, trésor), plus les 56 des missions.
+| Moment | Salles | Revenus | Modèles d'avions |
+|---|---|---|---|
+| 6 h | 12 | ~200 🪙/s | 2 |
+| 30 h | 20 | ~1 800 🪙/s | 5 |
+| 126 h (2ᵉ aéroport) | 31 | ~9 700 🪙/s | 13 |
+| 678 h (5ᵉ aéroport) | 46 | ~83 000 🪙/s | 15 |
 
-**Angles morts de la simulation** : le joueur scripté n'ouvre aucune boîte de plans, ne fait aucun pari, ne satisfait presque aucun VIP de pays (1 en 28 jours) et n'achète jamais le Colibri Jet (5 à 6 avions au total). Ces systèmes ne sont donc pas validés par la simulation tant qu'elle ne les joue pas.
-Vers le niveau 12-13, les pièces s'accumulent plus vite que les étages ne se construisent : c'est exactement là que la **Franchise** (§14) se débloque et relance la boucle.
+Nouveaux aéroports à 72, 146, 266 et 488 h. La partie ne se bloque jamais ; après 30 jours il reste la moitié de la collection d'avions à trouver.
+
+**Angles morts de la simulation** : le joueur scripté n'ouvre aucune boîte de plans, ne fait aucun pari et ne satisfait presque aucun VIP de pays (4 en 30 jours). Il ne cherche pas non plus à compléter les séries d'avions. Le profil occasionnel n'a pas été remesuré avec l'aéroport au sol.
 
 ## 11. Missions (onboarding)
 Chaîne de missions qui guide le joueur et donne des Miles. Une seule mission active ; la récompense se réclame d'un tap, puis la suivante s'affiche.
 
 | # | Mission | Récompense |
 |---|---|---|
-| 1 | Construire un étage | 2 ✈️ + 100 🪙 |
+| 1 | Construire une salle | 2 ✈️ + 100 🪙 |
 | 2 | Ouvrir un magasin | 2 ✈️ |
 | 3 | Réapprovisionner un rayon | 2 ✈️ |
 | 4 | Envoyer un vol | 2 ✈️ |
 | 5 | Collecter un avion | 3 ✈️ |
-| 6 | Avoir 3 étages | 3 ✈️ |
+| 6 | Avoir 3 salles | 3 ✈️ |
 | 7 | Recruter un équipier | 3 ✈️ + 500 🪙 |
 | 8 | Assigner un équipier | 3 ✈️ |
 | 9 | Améliorer un avion | 3 ✈️ |
@@ -399,7 +403,7 @@ Toutes les intégrations passent par `src/core/monetization.ts`.
 | `repair` | Réparation instantanée |
 | Boutique (IAP) | Packs de Miles / pièces (ci-dessous) |
 
-**Limites des pubs** : 30 pubs récompensées par jour au total. Délai par emplacement : `skip_build` 10 min, `restock_express` 5 min, `repair` 10 min ; `tailwind` et `double_collect` une fois par vol, `reroll_shop` une fois par étage, `offline_x2` une fois par retour, `free_recruit` toutes les 4 h.
+**Limites des pubs** : 30 pubs récompensées par jour au total. Délai par emplacement : `skip_build` 10 min, `restock_express` 5 min, `repair` 10 min ; `tailwind` et `double_collect` une fois par vol, `reroll_shop` une fois par salle, `offline_x2` une fois par retour, `free_recruit` toutes les 4 h.
 
 **Packs (prix indicatifs)** :
 
@@ -409,20 +413,20 @@ Toutes les intégrations passent par `src/core/monetization.ts`.
 | Sac de Miles | 4,99 € | 170 ✈️ |
 | Valise de Miles | 9,99 € | 380 ✈️ |
 | Soute de Miles | 19,99 € | 850 ✈️ |
-| Pack de départ (une fois, proposé dès le niveau 5 ou après une Franchise) | 2,99 € | 100 ✈️ + 20 000 🪙 |
+| Pack de départ (une fois, proposé dès le niveau 5 ou après un nouvel aéroport) | 2,99 € | 100 ✈️ + 20 000 🪙 |
 | Pass Commandant (une fois) | 7,99 € | Pubs récompensées sans limite quotidienne, +10 % de revenus des magasins pour toujours |
 
 Boutique : toucher le compteur de Miles. Aucune pub interstitielle, jamais. Plus tard : AdMob (pubs récompensées) + achats in-app via plugins Capacitor, branchés dans `showRewardedAd` et `purchase` (voir docs/MONETISATION.md), sans toucher au gameplay.
 
-## 14. Prestige « Franchise »
-Revendre l'aéroport pour en ouvrir un dans une nouvelle ville.
+## 14. Prestige « Nouvel aéroport »
+Laisser son aéroport pour en bâtir un autre, sur un terrain au choix (§24.6). Le code l'appelle `franchise`.
 
-- Débloquée au **niveau 12**, et seulement si elle rapporte au moins 1 étoile.
-- **Étoiles d'Alliance** sur toute la carrière : `⌊√(pièces gagnées au total / 1 M)⌋`. Une Franchise donne les étoiles gagnées depuis la précédente. Il faut donc 4× plus de pièces pour doubler ses étoiles : la boucle ralentit naturellement.
+- Débloqué au **niveau 12**, et seulement s'il rapporte au moins 1 étoile.
+- **Étoiles de prestige** sur toute la carrière : `⌊√(pièces gagnées au total / 1 M)⌋`. Un nouvel aéroport donne les étoiles gagnées depuis le précédent. Il faut donc 4× plus de pièces pour doubler ses étoiles : la boucle ralentit naturellement.
 - Chaque étoile : **+5 % de revenus** des magasins et des billets, pour toujours.
-- **On garde** : étoiles, Miles (monnaie premium, jamais perdue), équipage **légendaire** (désaffecté), Carnet VIP, album, Dex et compteur de pitié des boîtes, succès, statistiques de carrière, série quotidienne et quêtes du jour, couleurs, missions d'onboarding terminées, achats (Pass Commandant, packs uniques).
-- **On repart de zéro** : pièces (300), niveau, étages, magasins, avions (un Coucou), équipage non légendaire, ressources, recherches, pays découverts, plans, VIP.
-- Rythme mesuré (joueur assidu) : 1re Franchise vers le jour 5 (+20 ⭐, revenus ×2), puis la partie suivante retrouve le niveau 11 en 2 jours et va plus loin (niveau 15 au jour 20, 3 Franchises en 30 jours).
+- **On garde** : étoiles, Miles, équipage **légendaire** (désaffecté), **avions du musée et pièces détachées**, Carnet VIP, album, Dex et compteur de pitié des boîtes, succès, statistiques de carrière, série quotidienne et quêtes du jour, missions d'onboarding terminées, achats.
+- **On repart de zéro** : pièces (300), niveau, salles, magasins, décors, parcelles, avions en service (un Coucou), équipage non légendaire, ressources, recherches, pays découverts, plans, VIP.
+- **On gagne** une rangée de parcelles à acheter en plus à chaque nouvel aéroport (3 au plus).
 
 ## 15. Direction artistique
 - **Voxel 3D en « cube art »** : cubes nets avec un contour fin autour des objets seulement (style par défaut). Un style pixel art (basse résolution agrandie sans lissage) reste disponible.
@@ -436,16 +440,16 @@ Revendre l'aéroport pour en ouvrir un dans une nouvelle ville.
 - Packaging mobile prévu via Capacitor (Android / iOS).
 
 ## 17. Périmètre MVP (v0.1)
-- ✅ Tour : étages, tirage, réappro, améliorations, échange d'étages, couleurs
+- ✅ Aéroport au sol : salles, portes, pistes, décors, terrains, tirage, réappro, améliorations (§24)
 - ✅ Fusion + plans
-- ✅ 5 modèles d'avions, améliorations, modules
+- ✅ 30 modèles d'avions, pièces détachées, atelier, musée, livrées, améliorations, modules
 - ✅ Équipage : recrutement, traits, affinités, XP
 - ✅ 8 pays, destinations procédurales, événements avec choix
 - ✅ Recherche par pays (4 technologies)
 - ✅ VIP à pouvoir + VIP à demandes + Carnet
 - ✅ Missions d'onboarding
 - ✅ Hors ligne, sauvegarde, emplacements de monétisation (récompense immédiate)
-- ✅ Franchise (prestige)
+- ✅ Nouvel aéroport (prestige)
 - ✅ Rétention : cadeau quotidien, quêtes du jour, succès, album, pays de la semaine, notifications planifiées (§18)
 - ✅ Événements saisonniers à thème (§19) et social : amis, cadeaux, visites, classements (§20), côté moteur
 - ✅ Polish (plan IP-01 à IP-31) : sauvegarde blindée, Réglages, retour Android, rappels locaux, musique, boutique (boost, Pass), captures automatiques, workflow de release (docs/PLAY-STORE.md), scène qui réagit, jour et nuit, profil et photo, mode paysage
@@ -467,7 +471,7 @@ Revendre l'aéroport pour en ouvrir un dans une nouvelle ville.
 | Collections : Carnet VIP (16), équipage, étoiles de magasins, **album** (43 magasins), **Dex** (§23) | semaines | ✅ |
 | **Boîtes de plans** et **pari de rareté** (§22) | minutes → semaines | ✅ moteur |
 | **Succès** à paliers (36) | semaines → mois | ✅ nouveau |
-| **Franchise** (prestige infini) | semaines → mois | ✅ nouveau |
+| **Nouvel aéroport** (prestige infini) | semaines → mois | ✅ nouveau |
 | **Notifications** planifiées | retour du joueur | ✅ branchées (rappels locaux Capacitor) |
 | **Événements saisonniers** (9 par an, piste de récompenses, trophées) | mois → années | ✅ nouveau (§19) |
 | **Social** : amis, cadeaux, visites, classement hebdo | jours → mois | ✅ moteur et serveur Cloudflare prêt (`server/social`), à déployer (§20) |
@@ -486,16 +490,16 @@ Un cadeau par jour (jour UTC), cycle de 7 jours. Manquer un jour fait recommence
 - La progression compte à partir du tirage. Chaque quête : 3 ✈️ + `200 × niv` 🪙. Les trois réclamées : **coffre** de 5 ✈️ (14 ✈️ par jour au total).
 
 ### 18.4 Succès
-48 succès en paliers, de quelques heures à plusieurs mois de jeu : étages (10 → 100), vols (100 → 50 000), pièces (1 M → 1 000 Md), VIP différents (5 → 16), album (10 → 43), pays (2 → 8), recherches (4 → 32), légendaires (1 → 9), Franchises (1 → 25), série quotidienne (7 → 100 jours), amis (1 → 20), cadeaux envoyés (10 → 1 000), trophées saisonniers (1 → 9), boîtes de plans ouvertes (10 → 500). Récompense : 3 à 150 ✈️ (≈ 1 250 ✈️ au total).
+48 succès en paliers, de quelques heures à plusieurs mois de jeu : salles (10 → 100), vols (100 → 50 000), pièces (1 M → 1 000 Md), VIP différents (5 → 16), album (10 → 43), pays (2 → 8), recherches (4 → 32), légendaires (1 → 9), nouveaux aéroports (1 → 25), série quotidienne (7 → 100 jours), amis (1 → 20), cadeaux envoyés (10 → 1 000), trophées saisonniers (1 → 9), boîtes de plans ouvertes (10 → 500). Récompense : 3 à 150 ✈️ (≈ 1 250 ✈️ au total).
 
 ### 18.5 Album de magasins
-Chaque magasin ouvert au moins une fois (tirage, relance ou plan) entre dans l'album, qui survit à la Franchise. Une **série complète** donne un bonus permanent de revenus des magasins : +3 % par pays (et pour la série neutre), **+10 %** pour la série des 8 magasins de fusion.
+Chaque magasin ouvert au moins une fois (tirage, relance ou plan) entre dans l'album, qui survit au changement d'aéroport. Une **série complète** donne un bonus permanent de revenus des magasins : +3 % par pays (et pour la série neutre), **+10 %** pour la série des 8 magasins de fusion.
 
 ### 18.6 Pays à l'honneur
 Chaque semaine (lundi 00 h UTC), un pays est à l'honneur, le même pour tous les joueurs, à tour de rôle : vols vers lui **+50 % de billets, ×2 ressource**, et ses VIP viennent deux fois plus souvent. Ça pousse à relancer la recherche de ce pays et à varier ses vols. Plus tard : un événement et un magasin exclusifs par semaine.
 
 ### 18.7 Notifications
-Au départ du joueur, le jeu calcule les rappels à programmer (`plannedNotifications`) : premier avion qui atterrit, premier rayon vide, étage terminé, recherche terminée, recrutement gratuit prêt, cadeau quotidien du lendemain (9 h). Une notification par type, programmée via `@capacitor/local-notifications` quand le joueur quitte le jeu et annulée à son retour. Jamais entre 22 h et 8 h (décalée à 8 h). La permission est demandée après le premier avion récupéré (mission 5), avec une phrase qui dit ce qu'on y gagne ; chaque type se coupe dans les Réglages.
+Au départ du joueur, le jeu calcule les rappels à programmer (`plannedNotifications`) : premier avion qui atterrit, premier rayon vide, salle terminée, avion de l'atelier prêt, recherche terminée, recrutement gratuit prêt, cadeau quotidien du lendemain (9 h). Une notification par type, programmée via `@capacitor/local-notifications` quand le joueur quitte le jeu et annulée à son retour. Jamais entre 22 h et 8 h (décalée à 8 h). La permission est demandée après le premier avion récupéré (mission 5), avec une phrase qui dit ce qu'on y gagne ; chaque type se coupe dans les Réglages.
 
 ### 18.8 Miles gagnés sans payer (simulation, joueur assidu)
 ~30 ✈️ par jour en régime établi (quêtes 14, cadeau ~2, succès, Millionnaire, événements rares), soit une recrue premium par jour ou de quoi accélérer les chronos clés. Les pubs (30 / jour) et les packs viennent en plus.
@@ -527,8 +531,8 @@ Neuf événements à thème par an, aux mêmes dates pour tous (UTC). Un seul à
 | Récompense | 5 ✈️ | 2 000 🪙 × niv | recrue standard | 10 ✈️ | **plan du magasin exclusif** | recrue premium | 25 ✈️ | **trophée** + 40 ✈️ |
 
 - Rythme visé : un joueur assidu (~100 vols par jour, anneau 2, un tiers vers le pays à thème) fait ≈ 530 points par jour et finit la piste en ~8 jours ; un joueur occasionnel atteint le magasin exclusif (1 000) en 1 semaine environ. Les saisons durent 2 à 7 semaines.
-- Le magasin exclusif arrive en **plan** (à placer sur un étage libre ou à utiliser comme étoile s'il est déjà ouvert). Il n'est jamais tiré au hasard ni produit par fusion, et il ne compte pas dans les séries de l'album (§18.5) : rater une saison ne bloque aucune collection.
-- Les **trophées** (`halloween-2026`…) sont gardés pour toujours, Franchise comprise, et affichés sur le profil public. Succès dédiés (1 / 5 / 9 trophées).
+- Le magasin exclusif arrive en **plan** (à placer dans une salle vide ou à utiliser comme étoile s'il est déjà ouvert). Il n'est jamais tiré au hasard ni produit par fusion, et il ne compte pas dans les séries de l'album (§18.5) : rater une saison ne bloque aucune collection.
+- Les **trophées** (`halloween-2026`…) sont gardés pour toujours, même dans un nouvel aéroport, et affichés sur le profil public. Succès dédiés (1 / 5 / 9 trophées).
 - Équipage plein : la recrue devient 5 ou 30 ✈️, comme pour le cadeau quotidien.
 
 ## 20. Social
@@ -537,7 +541,7 @@ Le moteur reste jouable hors ligne : tout passe par une interface `SocialBackend
 
 ### 20.1 Profil et code ami
 - Chaque joueur a un **code ami** stable tiré de sa graine (`IP-XXXX-XXXX`, sans 0/O/1/I) et un nom (2 à 20 caractères, modifiable).
-- **Profil public** publié à chaque ouverture et toutes les 10 min de jeu : nom, niveau, étoiles de Franchise, score de la semaine, pièces totales, Carnet, album, couleurs de façade et de hall, 10 premiers étages (magasin + niveau). Il suffit à dessiner la tour d'un ami en visite.
+- **Profil public** publié à chaque ouverture et toutes les 10 min de jeu : nom, niveau, étoiles de prestige, score de la semaine, pièces totales, Carnet, album, couleurs de façade et de hall, 10 premières salles (magasin + niveau). Il suffit à dessiner la tour d'un ami en visite.
 
 ### 20.2 Amis
 - On ajoute un ami avec son code (ou un lien de partage). 50 amis au maximum, pas soi-même, pas deux fois.
@@ -547,7 +551,7 @@ Le moteur reste jouable hors ligne : tout passe par une interface `SocialBackend
 - Quête du jour « Envoyer 3 cadeaux », succès 10 / 100 / 1 000 cadeaux.
 
 ### 20.4 Visites
-- Visiter la tour d'un ami (vue 3D en lecture seule à partir de son profil) laisse un **pourboire** : `50 × niv` 🪙 et 10 % de chance d'1 ✈️, une fois par ami et par jour.
+- Visiter l'aéroport d'un ami (vue 3D en lecture seule à partir de son profil) laisse un **pourboire** : `50 × niv` 🪙 et 10 % de chance d'1 ✈️, une fois par ami et par jour.
 - Quête du jour « Visiter 2 aéroports amis ».
 
 ### 20.5 Classements
@@ -566,13 +570,14 @@ Interface DOM (`src/ui`) au-dessus de la vue cube art, pensée pour le portrait 
 **Direction visuelle (refonte B+C, 2026-10-27)** : la scène 3D occupe tout l'écran sur tous les onglets ; le HUD, le guide, les panneaux et le dock d'onglets flottent dessus. Cartes et boutons crème à contour encre de 3 px avec ombre portée (palette dans `:root` de `style.css`), dock d'onglets sombre avec onglet actif jaune. `fitScene()` mesure le HUD et les panneaux et recadre la caméra sur l'espace libre (`tower.inset`).
 
 - **Boutons** : verbe + coût ou gain sur deux lignes. Un bouton indisponible reste touchable et explique pourquoi (« Il manque 120 🪙 », « Niveau 6 requis »). Couleurs : jaune = action principale, violet = pub récompensée, turquoise = payé en Miles, gris = secondaire.
-- **Tour** : la vue de l'aéroport occupe presque tout l'écran. Un **ascenseur** à droite (🛫 piste, 🛎️ hall, étages, 🏙️ vue d'ensemble) ou un glissement vertical sur la vue fait passer d'un étage à l'autre : les étages du dessus et le toit sont masqués et la caméra zoome sur l'étage choisi. Une **bulle** dans la vue dit ce qu'il attend (❗ Commander, ⬆ Améliorable, VIP au hall, caisse gratuite) ; le petit panneau du bas reprend ses actions directes (réappro, améliorer, guider, pari, « ⋯ » pour la fiche complète). Pastilles de l'ascenseur : ❗ action attendue, vert = amélioration abordable, violet = VIP ou cadeau. Le journal de mission se replie en pastille (« 📋 x/y »), replié d'office après les 4 premières missions.
+- **Aéroport** : la vue du terrain occupe presque tout l'écran. Glisser pour se déplacer, pincer ou molette pour zoomer, boutons 🏠 ＋ － à droite. Toucher un bâtiment ouvre son petit panneau en bas (réappro, améliorer, guider, pari, déplacer, « ⋯ » pour la fiche complète). Des bulles au-dessus des bâtiments disent ce qu'ils attendent (📦 rayons vides, 🏪 salle sans magasin, avion rentré, VIP). Sans sélection, le panneau montre l'aéroport : étoiles, revenus, « Nouvelle salle », « Bâtir », « Salle suivante » (va à la prochaine salle qui attend quelque chose), « Tout réapprovisionner », « Tout améliorer », Fusion, Boîtes. Le journal de mission se replie en pastille, replié d'office après les 4 premières missions.
+- **Bâtir** : catégories Salles, Portes, Décor, Pays, Sol. Un fantôme vert ou rouge montre où ça va et pourquoi ce n'est pas possible ; les décors et la peinture se posent au pinceau, autant qu'on veut.
 - **Boîtes et pari** (§22) : bouton 🎁 Boîtes dans la vue d'ensemble, probabilités en barre colorée, compteur de pitié, écran d'ouverture animé (confettis dès le Rare), plans en attente avec le bouton pour les poser ou en faire une étoile. Le pari de rareté apparaît en tête de la fiche d'un magasin neuf (mise sûre / mise risquée, chances affichées).
 - **Dex** (§23) : carte en tête d'Objectifs, puis fiche par section (magasins, VIP, avions, pays, événements), entrées non trouvées en « ? » avec leur indice, paliers 25/50/75/100 % à récupérer (pastille sur l'onglet).
 - **Sous-onglets** en haut de chaque onglet, pour ne jamais défiler à la recherche d'une info (seules les vraies listes défilent) : Vols (Avions, Départs, Pays, Recherche), fiche avion (Vol, Améliorer, Équipage, Équipements), Équipe (Recruter, Mon équipe), Objectifs (Missions, Quêtes, Événement, Succès, Dex), Amis (Amis, Classement, Mon profil). Pastilles de notification sur les sous-onglets.
 - **Icônes** : jeu d'icônes Phosphor (remplissage) embarqué, à la place des emojis d'interface ; VIP, magasins et avions sont montrés par leur portrait cube art.
 - **Conditions de vol** : sur la fiche avion et pour chaque destination, ✔ / ✖ / ⚠ : passagers, autonomie (km manquants), météo (Calme, Festival, Ruée, Tempête, Mystère et leurs effets), chance d'événement en vol, part d'incidents évités par la fiabilité, et pour chaque VIP si l'avion lui convient (confort, équipement).
-- **Vols** : sous-vues Avions / Départs / Pays / Recherche. Le **tableau des départs** (une ligne par avion : statut, route et position de l'avion en vol ; toucher une ligne amène sur sa fiche) est aussi l'arrêt « piste » de l'onglet Tour. Une fiche par avion, en défilement vertical : aperçu cube art, statut et action, caractéristiques avec jauges d'amélioration, 3 sièges d'équipage et emplacements d'équipement modifiables, nom modifiable.
+- **Vols** : sous-vues Avions / Départs / Pays / Recherche. Le **tableau des départs** (une ligne par avion : statut, route et position de l'avion en vol ; toucher une ligne amène sur sa fiche) s'affiche aussi en touchant la piste. Une fiche par avion, en défilement vertical : aperçu cube art, statut et action, caractéristiques avec jauges d'amélioration, 3 sièges d'équipage et emplacements d'équipement modifiables, nom modifiable.
 - **Tutoriel** : le conseil suit la mission en cours (§11) ; le bouton à toucher clignote, ou l'onglet à ouvrir s'il est ailleurs. Écran de bienvenue au premier lancement, aide ⓘ sur chaque section et sur les compteurs du HUD.
 - **Déblocage progressif** (annoncé par un écran « Nouveau ! ») :
 
@@ -584,22 +589,22 @@ Interface DOM (`src/ui`) au-dessus de la vue cube art, pensée pour le portrait 
 | Recherche | 11 (Terminer une recherche) | 3 |
 | Événements saisonniers, Amis, Laboratoire | — | 2, 3, 3 |
 | Boîtes de plans, Dex | — | 2 |
-| Franchise (aperçu, active au niveau 12) | — | 10 |
+| Nouvel aéroport (aperçu, actif au niveau 12) | — | 10 |
 
 - **Retours** : pièces et Miles qui volent vers le compteur, confettis (mission, niveau, déblocage), sons synthétisés (coupables dans le HUD), vibrations légères (Capacitor Haptics), glissement horizontal pour changer d'onglet, pastilles de notification sur les onglets.
 - **Typo** : Nunito (texte) et Lilita One (titres, chiffres), embarquées dans l'APK.
 - **Réglages** (⚙ dans le HUD) : sons, vibrations, animations (auto = réglage du téléphone, ou réduites), taille du texte, 30 ou 60 i/s, export et chargement de la sauvegarde, recommencer de zéro, confidentialité, version.
-- **Android** : le geste retour ferme la fenêtre ouverte, sinon revient à la Tour, sinon propose de quitter. Au retour d'arrière-plan après plus d'une minute, le récapitulatif hors ligne s'affiche.
+- **Android** : le geste retour ferme la fenêtre ouverte, sinon revient à l'Aéroport, sinon propose de quitter. Au retour d'arrière-plan après plus d'une minute, le récapitulatif hors ligne s'affiche.
 - **Chiffres** : à la française (« 9 999 », « 12,4 k », « 3,05 Md », puis Bn, Bd, Tn, Td, aa…) ; le compteur de pièces défile en continu.
-- **Confort du milieu de partie** : « Tout récupérer » (Vols, dès 2 avions rentrés, niveau 4) et « Tout réapprovisionner » (Tour, dès 2 rayons vides, niveau 6, même taille de commande pour tous) ; mêmes coûts et gains qu'un par un.
+- **Confort du milieu de partie** : « Tout récupérer » (Vols, dès 2 avions rentrés, niveau 4) et « Tout réapprovisionner » (Aéroport, dès 2 rayons vides, niveau 6, même taille de commande pour tous) ; mêmes coûts et gains qu'un par un.
 - **Retour** : l'écran « Bon retour ! » liste ce qui attend (avions rentrés, incidents, rayons vides, VIP, cadeau du jour, recrue gratuite), chacun avec son raccourci.
 - **Tirages** : ouvrir ou relancer un magasin le révèle avec un court suspense (dé, puis le magasin dans la lueur de sa rareté, son et vibration plus forts pour Épique et Légendaire).
 - **Musique** : synthétisée, une ambiance par pays de la semaine (tonalité, tempo, timbre), très discrète, coupée en arrière-plan ; interrupteur dans les Réglages.
 - **Premiers pas** : au premier lancement, une phrase de bienvenue (les règles complètes restent dans Réglages > Comment jouer). Pendant les 6 premières missions, une main animée pointe le bouton à toucher. Le compteur de Miles apparaît après la première mission, celui des passagers à la mission « Envoyer un vol ».
 - **Statistiques et erreurs** (`telemetry.ts`) : événements anonymes (sessions, missions, niveaux, déblocages, erreurs) gardés sur le téléphone ; envoyés seulement si une adresse de collecte est configurée au build (`VITE_TELEMETRY_URL`) et que le joueur accepte. Réglages > Signaler un problème donne un rapport à copier avec les dernières erreurs.
-- **Scène qui réagit** : sur la vue de toute la tour, toucher un étage y emmène l'ascenseur. Toutes les 3 secondes, les étages qui vendent affichent leur gain (« +12 🪙 »). Un étage terminé tombe à sa place avec un nuage de poussière ; un décollage secoue légèrement la caméra.
+- **Scène qui réagit** : toutes les 3 secondes, les salles qui vendent affichent leur gain (« +12 🪙 ») ; les passagers marchent dans les couloirs, les avions roulent, décollent et se posent sur la piste.
 - **Jour, nuit et météo** : la lumière suit l'heure du téléphone (aube de 6 h à 8 h, crépuscule de 19 h à 21 h, nuit teintée de bleu) ; neige à Givrebourg, pluie à Tropicalia et Nuagelande, braises à Infernia.
-- **Vibrations graduées** : légère au toucher, moyenne pour un achat, un décollage ou un étage posé, forte pour un niveau ou un Légendaire.
+- **Vibrations graduées** : légère au toucher, moyenne pour un achat, un décollage ou un bâtiment posé, forte pour un niveau ou un Légendaire.
 - **Profil** (toucher la barre de niveau) : niveau, statistiques de carrière, et « Photo de mon aéroport » (vue cadrée 1080×1350 avec le nom et le niveau, partagée par la feuille de partage du téléphone).
 - **Couleurs** : palette « Daltonien » dans les Réglages (raretés et états en couleurs Okabe-Ito).
 - **Langue** : français ou anglais (Réglages › Langue, « Auto » suit le téléphone). Le code reste en français ; le dictionnaire anglais (src/i18n) a pour clés les textes français et traduit tout le HTML au passage dans iconize(). Les nombres passent en notation anglaise (2.4M, 3B). `scripts/screens.mjs` capture les onglets en anglais et liste les textes sans traduction dans `missing-en.txt`.
@@ -610,12 +615,12 @@ Interface DOM (`src/ui`) au-dessus de la vue cube art, pensée pour le portrait 
 
 ## 22. Gamble : boîtes de plans et pari de rareté
 
-Les magasins ont quatre raretés (Commun 60 %, Rare 28 %, Épique 10 %, Légendaire 2 % au tirage d'un étage). Le tirage normal ne donne que les magasins **communs** des pays découverts (les autres viennent de la recherche, des événements et de la fusion). Le gamble ouvre un autre accès aux raretés hautes, avec un risque.
+Les magasins ont quatre raretés (Commun 60 %, Rare 28 %, Épique 10 %, Légendaire 2 % au tirage d'une salle). Le tirage normal ne donne que les magasins **communs** des pays découverts (les autres viennent de la recherche, des événements et de la fusion). Le gamble ouvre un autre accès aux raretés hautes, avec un risque.
 
 **Règles d'honnêteté** : probabilités affichées avant chaque achat (`boxOdds`), aucune boîte vendue directement contre de l'argent réel (seulement pièces, Miles gagnés en jeu ou pub), compteur de pitié visible.
 
 ### 22.1 Boîtes de plans
-Le magasin gagné arrive en **plan** : à poser sur un étage libre, ou à utiliser comme **étoile** si le même magasin est déjà ouvert (les doublons ont donc toujours une valeur).
+Le magasin gagné arrive en **plan** : à poser dans une salle vide, ou à utiliser comme **étoile** si le même magasin est déjà ouvert (les doublons ont donc toujours une valeur).
 
 | Boîte | Prix | Commun | Rare | Épique | Légendaire |
 |---|---|---|---|---|---|
@@ -624,10 +629,10 @@ Le magasin gagné arrive en **plan** : à poser sur un étage libre, ou à utili
 | 💼 Malle du magnat | 40 ✈️ | — | — | 80 % | 20 % |
 
 - **Contenu** : magasins neutres et des pays **découverts**, toutes raretés (pas les magasins de fusion ni saisonniers). Si une rareté n'a aucun magasin disponible (ex. pas de légendaire neutre au début), sa part passe à la rareté inférieure ; les probabilités affichées en tiennent compte.
-- **Pitié** : la 30ᵉ boîte d'affilée sans légendaire en donne un (compteur commun à toutes les boîtes, gardé après Franchise).
+- **Pitié** : la 30ᵉ boîte d'affilée sans légendaire en donne un (compteur commun à toutes les boîtes, gardé dans un nouvel aéroport).
 - Rythme : ~30 ✈️ par jour sans payer (§18.8) → un coffre d'architecte par jour, ou une malle tous les deux jours (≈ un légendaire par semaine et demie).
 
-### 22.2 Pari de rareté (sur un étage)
+### 22.2 Pari de rareté (sur un magasin neuf)
 Sur un magasin **neuf** (niveau 1, jamais réapprovisionné), on peut parier pour monter d'une rareté, dans la **même catégorie** :
 
 | Rareté actuelle | Chance (mise sûre) | Chance (mise risquée) | Prix de la mise sûre |
@@ -647,27 +652,62 @@ Une encyclopédie qui regroupe toutes les collections, avec les entrées trouvé
 
 | Section | Entrées | Trouvée quand… | Indice |
 |---|---|---|---|
-| 🏬 Magasins (étages) | 52 (43 + 9 saisonniers) | ouvert une fois (album) | pays et rareté, recette de fusion, saison |
+| 🏬 Magasins | 52 (43 + 9 saisonniers) | ouvert une fois (album) | pays et rareté, recette de fusion, saison |
 | ⭐ VIP | 21 | vu à l'aéroport ou servi (Carnet) | magasins qui l'attirent |
-| ✈️ Avions | 5 | possédé une fois | niveau requis |
+| ✈️ Avions | 30 | possédé une fois | concession, pièces d'un pays ou croisement |
 | 🗺️ Pays | 8 | découvert | anneau |
 | 📜 Événements | tous (normaux, rares, saisonniers) | rencontré en vol | pays, Mystère ou saison |
 
 - **Récompenses de complétion**, par section : 25 % → 5 ✈️, 50 % → 10 ✈️, 75 % → 20 ✈️, 100 % → 50 ✈️ (425 ✈️ au total). Un badge indique les récompenses prêtes.
-- Le Dex survit à la Franchise. Le bonus de revenus des séries complètes reste celui de l'album (§18.5).
+- Le Dex survit au changement d'aéroport. Le bonus de revenus des séries complètes reste celui de l'album (§18.5).
 
 ## 24. Aéroport au sol (city builder)
 
-Décision du 10 novembre 2026 : la tour laisse place à un aéroport qu'on étale sur un terrain en grille (proposition complète : terrain, salles, adjacences, décors, collection d'avions, plan en 6 étapes). **Étape 1 en place** : un prototype jouable, séparé de la partie (Profil › « Essayer l'aéroport à plat »), qui garde son propre plan dans `localStorage` (`idleport.city`).
+Décision du 10 novembre 2026 : la tour laisse place à un aéroport qu'on étale sur un terrain en grille. C'est l'écran principal depuis le 28 décembre 2026. Moteur : `src/core/city.ts` (grille et règles), `cityGame.ts` (lien avec la partie), `fleet.ts` (avions) ; écran : `src/ui/app.ts` et `cityView.ts` ; modèles : `src/render/models/city.ts`.
 
-- **Moteur** (`src/core/city.ts`, testé) : grille de 24 × 20 cases, bâtiments à empreinte (terminal 3 × 3 unique, couloir 1 × 1, salle 2 × 2, porte 2 × 1, piste 2 × 12, voie de circulation 1 × 1, parking avion 2 × 2, tour de contrôle 2 × 2 unique, décors), pose, déplacement, rotation d'un quart, retrait (sauf le terminal).
-- **Règles de position** d'une salle : reliée au terminal par des couloirs (sinon ×0), +10 % par salle voisine partageant un élément, zone de salles de même catégorie qui se touchent (+10 % dès 3, +25 % dès 6, +50 % dès 10), beauté des décors à portée (+3 % par point, plafond +30 % ; arbre et banc 1, parterre 2, fontaine 4 à 2 cases), porte à 2 cases ou moins (+15 %).
-- **Côté aérogare et côté pistes** (demande de Maitre, comme les vrais aéroports) : le terrain (24 × 20) est coupé par une clôture. À gauche, l'aérogare : terminal, couloirs, salles, décors. À droite, la zone réservée aux avions : pistes, voies de circulation et parkings avions ; la tour de contrôle va des deux côtés. Les **portes** se posent contre la clôture, côté aérogare. Un parking est relié s'il touche une voie qui mène à la piste ; une porte est **en service** si elle est reliée au terminal et qu'un parking relié la touche de l'autre côté de la clôture (un avion y attend).
-- **Départ** : terminal au centre de l'aérogare, couloirs autour, les magasins actuels du joueur posés tout autour (c'est ainsi que les sauvegardes seront converties à l'étape 3) ; deux portes en service, leurs parkings, des voies et la piste.
-- **Écran** (`src/ui/cityProto.ts`, modèles `src/render/models/city.ts`) : glisser pour déplacer la vue, pincer ou molette pour zoomer, barre de construction en bas, fantôme vert ou rouge avant de poser, fiche de bonus en touchant une salle, « ! » rouge sur ce qui n'est pas relié.
-- **Étape 2 en place (11 novembre 2026) : le terrain est la vraie partie.** Le plan vit dans la sauvegarde (`state.city`, `src/core/cityGame.ts`) et l'écran s'ouvre depuis Profil › « Mon aéroport au sol ». Chaque salle pointe vers un étage (`floor`) : le magasin, ses niveaux et son stock restent ceux de l'étage, mais **sa position fixe son multiplicateur de revenus** dans `shopRate` (il remplace l'ancien +10 % entre étages voisins). Une salle coupée du terminal ne vend plus ; une salle qui attend de la place garde ×1.
-  - **Terrain de départ** : 32 × 24 cases, clôture à x = 20. L'aérogare est découpée en parcelles de 4 × 4 ; le joueur possède les 3 × 3 parcelles autour du terminal (17 emplacements de salle). Les parcelles non achetées sont plus sombres, bordées d'or. Une parcelle s'achète si elle touche le terrain : 2 000 × 3,2^n pièces (n = parcelles déjà achetées, 6 400 pour la première).
-  - **Pose automatique** : chaque étage construit pose sa salle tout seul sur une grille de rues (couloirs sur les lignes z ≡ 1 mod 3 et les colonnes x ≡ 0 mod 5, salles 2 × 2 entre elles), au plus près du terminal, en prolongeant les couloirs si besoin. Le joueur déplace ensuite ce qu'il veut. Quand le terrain est plein, les salles attendent (« N en attente ») et se posent à l'achat d'une parcelle, ou à la main.
-  - **Prix** : couloirs, portes, voies, parkings et pistes gratuits ; décors payants (arbre 300, banc 200, parterre 600, fontaine 4 000, ×1,25 par exemplaire déjà posé, pas de remboursement). Déplacer et tourner sont gratuits. Salles, terminal et tour ne se retirent pas.
-  - **Conversion des sauvegardes** (version 2) : le plan est créé depuis les étages de la tour, une salle par étage tant que le terrain le permet. Échanger deux étages échange aussi leurs salles, rien ne bouge au sol.
-- Pas encore (étape 3) : la tour reste l'écran principal, le salon et le hangar ne sont pas encore remplacés par les portes et les parkings.
+### 24.1 Terrain
+- **32 × 24 cases**, coupées par une clôture à x = 20, comme un vrai aéroport. À gauche, l'**aérogare** (terminal, couloirs, salles, décors) ; à droite, le **côté pistes** (piste, voies, parkings). La tour de contrôle va des deux côtés.
+- L'aérogare est découpée en **parcelles** de 4 × 4. On commence avec les 3 × 3 autour du terminal. Une parcelle s'achète si elle touche le terrain : `4 000 × 1,8^n` pièces (n = parcelles déjà achetées).
+- Une nouvelle salle propose une bonne place toute seule, couloirs compris ; le joueur la change s'il veut. Déplacer et tourner sont gratuits.
+
+### 24.2 Emplacement d'une salle (2 × 2 cases)
+| Règle | Effet |
+|---|---|
+| Reliée au terminal par des couloirs | sinon elle ne vend plus |
+| Salle voisine partageant un pays | +10 % chacune |
+| Zone de salles de même catégorie | +10 % dès 3, +25 % dès 6, +50 % dès 10 |
+| Porte à 2 cases ou moins | +15 % |
+| Beauté des décors à portée | +3 % par point, +30 % au plus |
+| Quartier à thème de son pays à 2 cases ou moins | +15 % |
+
+### 24.3 Portes et piste
+- Une **porte** se pose contre la clôture ; son parking et ses voies se posent avec elle. Elle est en service si elle est reliée au terminal et à la piste. Une porte = un avion en service et +10 places au terminal.
+- Deux portes au départ, puis 4 000 🪙, ×4 à chaque fois. La place le long de la clôture limite leur nombre.
+- La **piste** fait 12 cases, puis 15 (60 000 🪙) et 18 (600 000 🪙) : les gros avions en ont besoin.
+
+### 24.4 Décoration
+- **Classiques** : arbre 300 🪙 (beauté 1), banc 200 (1), parterre 600 (2), fontaine 4 000 (4, à 2 cases), musée 25 000 (3, +1 par modèle exposé). ×1,25 par exemplaire déjà posé, la moitié rendue au retrait.
+- **Pays** : un petit décor débloqué par le premier vol (1 200 🪙 × 2 par anneau), un monument débloqué par la recherche complète du pays (40 000 🪙 × 5 par anneau).
+- **Quartier à thème** : 3 décors du même pays collés donnent +15 % aux salles de ce pays proches.
+- **Sol** : 9 couleurs, gratuites, case par case.
+- **Étoiles** : la beauté totale donne 1 à 5 étoiles (0, 12, 35, 75, 140 points). Chaque étoile au-delà de la première : +5 % d'arrivées de passagers et +10 % de chance de VIP.
+
+### 24.5 Collection d'avions (`src/core/data/planes.ts`)
+- **30 modèles** : 5 neutres et 25 liés à un ou deux pays. Un avion gagne +25 % de billets vers son pays.
+- **Trois façons d'en obtenir** : la **concession** (pièces, après avoir visité le pays), les **pièces détachées** (trouvées en vol, surtout les longs ; 2 au lieu de 1 avec un avion du pays ; 10 pour un premier exemplaire, 10 de plus à chaque nouveau), l'**atelier** (croiser deux avions de pays différents, qu'on garde : 60 % du prix du modèle, 2 h ou 6 h pour un Légendaire).
+- **Musée** : tout avion sans porte y va. Il ne vole pas, embellit l'aéroport si le bâtiment est construit, et suit le joueur dans ses nouveaux aéroports.
+- **Séries** : une série complète (un pays, ou les neutres) donne +5 % sur tous les billets, pour toujours.
+- **Livrées** : les couleurs de chaque pays découvert, gratuites.
+
+### 24.6 Terrains
+Au choix à chaque nouvel aéroport ; la première partie se joue sur la plaine.
+
+| Terrain | Obstacles | Avantage |
+|---|---|---|
+| 🌾 Plaine | aucun | salles 15 % moins chères |
+| 🏝️ Île | lagons | +15 % d'arrivées de passagers |
+| 🏔️ Montagne | rochers | +10 % de vitesse des vols |
+| 🏜️ Désert | ruines | +10 % sur les billets |
+
+### 24.7 Anciennes sauvegardes
+Les étages deviennent des salles posées automatiquement, le hangar devient des portes, et la piste prend la longueur dont les avions déjà possédés ont besoin. Rien n'est perdu.

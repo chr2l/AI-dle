@@ -2,7 +2,7 @@
 
 Testing AI capacity to make an idle-game, from a simple idea i had when i was a child.
 
-Jeu mobile idle vertical de gestion d'aéroport : la tour monte étage par étage, chaque étage ouvre un magasin tiré au sort, et les avions partent vers une carte imaginaire (Tropicalia, Infernia, Désolande…). Rendu three.js en voxel « cube art », interface HTML, application Android via Capacitor.
+Jeu mobile idle de gestion d'aéroport, façon city builder : on place ses salles, ses portes, sa piste et ses décors sur un terrain, chaque salle ouvre un magasin tiré au sort, et une collection de 30 avions part vers une carte imaginaire (Tropicalia, Infernia, Désolande…). Rendu three.js en voxel « cube art », interface HTML, application Android via Capacitor.
 
 ## Lancer le jeu
 

@@ -5,7 +5,7 @@ import { COUNTRIES, COUNTRY_BY_ID, RING_LEVELS } from './data/countries';
 import { CREW_RARITY, FIRST_NAMES, LAST_NAMES, PREMIUM_RECRUIT_MILES, RECRUIT_ODDS, ROLES, TRAITS } from './data/crew';
 import { EVENTS, EVENT_BY_ID, SEASON_EVENTS, type EventDef } from './data/events';
 import { activeSeason, addSeasonPoints, seasonFlightPoints } from './calendar';
-import { MAX_STAT_LEVEL, MODULE_BY_ID, PLANE_BY_ID, PLANE_COLORS } from './data/planes';
+import { MAX_STAT_LEVEL, MODULE_BY_ID, PLANE_BY_ID } from './data/planes';
 import { TECHS, TECH_BY_ID } from './data/research';
 import { RARITY_INFO, RESTOCK_TIERS, SHOP_BY_ID, WALL_COLORS } from './data/shops';
 import { VIPS } from './data/vips';
@@ -34,8 +34,6 @@ import {
   flightCrewXp,
   flightDuration,
   flightXp,
-  hangarSize,
-  maxFloors,
   planeUpgradeCost,
   recruitCost,
   repairCost,
@@ -50,7 +48,6 @@ import {
 } from './formulas';
 import { type Rng, hashString, pick, pickWeighted, uid } from './rng';
 import { featuredMult } from './destinations';
-import { newPlane } from './state';
 import {
   affinityCount,
   arrivalRate,
@@ -60,6 +57,7 @@ import {
   crewOf,
   crewXpBonus,
   eventBonus,
+  homeBonus,
   loungeCap,
   planeStats,
   repairBonus,
@@ -83,7 +81,8 @@ import type {
   VipResult,
 } from './types';
 
-import { onFloorAdded, onFloorsSwapped } from './cityGame';
+import { onFloorAdded, onFloorsSwapped, openGates, roomSpotError, runwayLength, terrainOf } from './cityGame';
+import { addPlane, rollParts } from './fleet';
 
 export type Result<T = void> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -129,6 +128,8 @@ export interface TickResult {
   seconds: number;
   coins: number;
   flightsLanded: number;
+  /** Model of the plane the workshop just delivered. */
+  crossed?: string;
   /** « ×2 gains hors ligne » already used. */
   doubled?: boolean;
 }
@@ -217,18 +218,23 @@ export function doubleOffline(state: GameState, offline: TickResult): Result {
 }
 
 // =============================================================================
-// Tower: floors and shops
+// Rooms and shops (one `floor` = one room of the airport)
 // =============================================================================
 
-export function buildFloor(state: GameState, now: number): Result {
+/** Price of the next room (some lands make it cheaper). */
+export const roomCost = (state: GameState) => Math.round(buildCost(state.floors.length + 1) * (1 + (terrainOf(state).roomCostPct ?? 0)));
+
+/** Builds a room at `spot` (or where the game suggests). The land is the only limit. */
+export function buildFloor(state: GameState, now: number, spot?: { x: number; z: number; rot: 0 | 1 }): Result {
   const n = state.floors.length + 1;
-  if (state.floors.some((f) => f.buildEndsAt !== undefined)) return fail('Un étage est déjà en construction.');
-  if (n > maxFloors(state.level)) return fail(`Niveau d'aéroport insuffisant pour l'étage ${n}.`);
-  const cost = buildCost(n);
+  if (state.floors.some((f) => f.buildEndsAt !== undefined)) return fail('Une salle est déjà en construction.');
+  const spotError = roomSpotError(state, spot);
+  if (spotError) return fail(spotError);
+  const cost = roomCost(state);
   if (state.coins < cost) return fail('Pas assez de pièces.');
   state.coins -= cost;
   state.floors.push({ buildEndsAt: now + buildDuration(n) * 1000 });
-  onFloorAdded(state, n - 1);
+  onFloorAdded(state, n - 1, spot);
   return done;
 }
 
@@ -261,9 +267,9 @@ function drawShop(state: GameState, category: ShopCategory, rng: Rng, exclude?: 
 
 /** Draws a shop of the chosen category for an empty floor (GDD §4.3). */
 export function openShop(state: GameState, floorIndex: number, category: ShopCategory, rng: Rng = Math.random): Result<string> {
-  if (!isBuilt(state, floorIndex)) return fail("Cet étage n'est pas construit.");
+  if (!isBuilt(state, floorIndex)) return fail("Cette salle n'est pas construite.");
   const floor = state.floors[floorIndex];
-  if (floor.shop) return fail('Cet étage a déjà un magasin.');
+  if (floor.shop) return fail('Cette salle a déjà un magasin.');
   const defId = drawShop(state, category, rng);
   if (!defId) return fail('Aucun magasin disponible dans cette catégorie.');
   floor.shop = { defId, level: 1, stars: 1, stock: 0 };
@@ -277,7 +283,7 @@ export function rerollShop(state: GameState, floorIndex: number, payment: Paymen
   const floor = state.floors[floorIndex];
   const shop = floor?.shop;
   if (!shop) return fail('Aucun magasin à relancer.');
-  if (floor.rerollUsed) return fail('Tirage déjà relancé sur cet étage.');
+  if (floor.rerollUsed) return fail('Tirage déjà relancé dans cette salle.');
   if (shop.level > 1 || shop.stock > 0 || shop.restock) return fail('Ce magasin est déjà en activité.');
   if (payment === 'coins') return fail('La relance se paie en Miles ou avec une pub.');
   if (payment === 'miles') {
@@ -295,7 +301,7 @@ export function rerollShop(state: GameState, floorIndex: number, payment: Paymen
 /** Starts restocking an empty shop with product tier 0 (small), 1 (medium) or 2 (big). */
 export function restock(state: GameState, floorIndex: number, tier: number, now: number): Result {
   const shop = state.floors[floorIndex]?.shop;
-  if (!shop) return fail('Aucun magasin sur cet étage.');
+  if (!shop) return fail('Aucun magasin dans cette salle.');
   if (!RESTOCK_TIERS[tier]) return fail('Produit inconnu.');
   if (shop.restock) return fail('Réapprovisionnement déjà en cours.');
   if (shop.stock > 1e-6) return fail('Le rayon n’est pas encore vide.');
@@ -307,7 +313,7 @@ export function restock(state: GameState, floorIndex: number, tier: number, now:
 /** Finishes a restock instantly (ad « Livraison express » or VIP Livreur). */
 export function restockExpress(state: GameState, floorIndex: number, tier: number, now: number): Result {
   const shop = state.floors[floorIndex]?.shop;
-  if (!shop) return fail('Aucun magasin sur cet étage.');
+  if (!shop) return fail('Aucun magasin dans cette salle.');
   if (!shop.restock) {
     const started = restock(state, floorIndex, tier, now);
     if (!started.ok) return started;
@@ -319,7 +325,7 @@ export function restockExpress(state: GameState, floorIndex: number, tier: numbe
 
 export function upgradeShop(state: GameState, floorIndex: number): Result {
   const shop = state.floors[floorIndex]?.shop;
-  if (!shop) return fail('Aucun magasin sur cet étage.');
+  if (!shop) return fail('Aucun magasin dans cette salle.');
   if (shop.level >= MAX_SHOP_LEVEL) return fail('Niveau maximum atteint.');
   const cost = shopUpgradeCost(SHOP_BY_ID[shop.defId].rarity, shop.level);
   if (state.coins < cost) return fail('Pas assez de pièces.');
@@ -333,14 +339,14 @@ export function upgradeShop(state: GameState, floorIndex: number): Result {
 /** Adds a star to a shop with a duplicate (fusion plan). */
 export function addStar(state: GameState, floorIndex: number): Result {
   const shop = state.floors[floorIndex]?.shop;
-  if (!shop) return fail('Aucun magasin sur cet étage.');
+  if (!shop) return fail('Aucun magasin dans cette salle.');
   if (shop.stars >= MAX_STARS) return fail('Étoiles au maximum.');
   shop.stars++;
   return done;
 }
 
 export function upgradeLounge(state: GameState): Result {
-  if (state.lounge.level >= MAX_LOUNGE_LEVEL) return fail('Salle au niveau maximum.');
+  if (state.lounge.level >= MAX_LOUNGE_LEVEL) return fail('Terminal au niveau maximum.');
   const cost = loungeUpgradeCost(state.lounge.level);
   if (state.coins < cost) return fail('Pas assez de pièces.');
   state.coins -= cost;
@@ -356,13 +362,13 @@ export function setColor(state: GameState, target: number | 'facade' | 'lobby', 
   if (target === 'facade') state.facadeColor = color;
   else if (target === 'lobby') state.lobbyColor = color;
   else if (isBuilt(state, target) && WALL_COLORS.includes(color)) state.floors[target].wallColor = color;
-  else return fail('Couleur ou étage invalide.');
+  else return fail('Couleur ou salle invalide.');
   return done;
 }
 
 /** Swaps two built floors (free) to play with adjacency bonuses. */
 export function swapFloors(state: GameState, a: number, b: number): Result {
-  if (a === b || !isBuilt(state, a) || !isBuilt(state, b)) return fail('Étages invalides.');
+  if (a === b || !isBuilt(state, a) || !isBuilt(state, b)) return fail('Salles invalides.');
   [state.floors[a], state.floors[b]] = [state.floors[b], state.floors[a]];
   onFloorsSwapped(state, a, b);
   return done;
@@ -380,16 +386,16 @@ function isIdle(plane: PlaneState): boolean {
   return !plane.flight;
 }
 
+/** Buys a plane: it takes a free gate, or goes to the museum when there is none. */
 export function buyPlane(state: GameState, modelId: string, rng: Rng = Math.random): Result<PlaneState> {
   const model = PLANE_BY_ID[modelId];
   if (!model) return fail('Modèle inconnu.');
+  if (model.source !== 'concession') return fail('Cet avion ne se vend pas.');
   if (state.level < model.level) return fail(`Disponible au niveau ${model.level}.`);
-  if (state.planes.length >= hangarSize(state.level)) return fail('Le hangar est plein.');
+  if (model.elements.some((e) => !state.discovered.includes(e))) return fail('Découvrez d’abord ce pays.');
   if (state.coins < model.price) return fail('Pas assez de pièces.');
   state.coins -= model.price;
-  const count = state.planes.filter((p) => p.modelId === modelId).length + 1;
-  const plane = newPlane(uid('plane', rng), modelId, `${model.name} ${count}`, pick(rng, PLANE_COLORS));
-  state.planes.push(plane);
+  const plane = addPlane(state, modelId, uid('plane', rng));
   state.stats.planesBought++;
   addXp(state, spendXp(model.price));
   return ok(plane);
@@ -566,7 +572,9 @@ export function canFly(state: GameState, plane: PlaneState, dest: Destination): 
   if (!isIdle(plane)) return fail("L'avion est déjà en vol.");
   if (plane.damaged) return fail("L'avion est endommagé.");
   if (unlockedRing(state) < ringOf(dest.countryId)) return fail('Destination pas encore accessible.');
+  if (PLANE_BY_ID[plane.modelId].runway > runwayLength(state)) return fail('Piste trop courte pour cet avion : rallongez-la.');
   if (planeStats(state, plane).range < dest.distance) return fail('Autonomie insuffisante.');
+  if (state.planes.filter((p) => p.flight).length >= openGates(state)) return fail('Aucune porte en service libre : reliez vos portes au terminal et à la piste.');
   return done;
 }
 
@@ -672,7 +680,7 @@ export function collectFlight(state: GameState, planeUid: string, now: number, r
   const ring = ringOf(dest.countryId);
   const stats = planeStats(state, plane);
   const mod = MODIFIER_INFO[dest.modifier];
-  const affinity = 1 + AFFINITY_BONUS * affinityCount(state, plane, dest.countryId);
+  const affinity = (1 + AFFINITY_BONUS * affinityCount(state, plane, dest.countryId)) * (1 + homeBonus(plane, dest.countryId));
 
   const report: FlightReport = {
     id: uid('report', rng),
@@ -734,6 +742,9 @@ export function collectFlight(state: GameState, planeUid: string, now: number, r
     else if (event.kind === 'malus' && rng() < stats.reliability * AVOID_PER_RELIABILITY) report.event.avoided = true;
     else report.event.outcome = event.outcome;
   }
+
+  report.parts = rollParts(plane, dest.countryId, flightDuration(dest.distance, stats.speed), rng);
+  if (report.parts) state.parts[report.parts.modelId] = (state.parts[report.parts.modelId] ?? 0) + report.parts.n;
 
   delete plane.flight;
   state.stats.flightsCollected++;

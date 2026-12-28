@@ -5,6 +5,7 @@
 // so translation happens there, text segment by text segment, for the
 // interface and for the messages coming from the engine alike. A segment
 // with no English entry stays in French (the screens script lists them).
+import { EN_CITY } from './en-city';
 import { EN_DATA } from './en-data';
 import { EN_UI } from './en-ui';
 
@@ -20,7 +21,7 @@ export function setLang(choice: 'auto' | Lang, phone = typeof navigator === 'und
   cache.clear();
 }
 
-const DICT: Record<string, string> = { ...EN_DATA, ...EN_UI };
+const DICT: Record<string, string> = { ...EN_DATA, ...EN_UI, ...EN_CITY };
 
 interface Pattern {
   re: RegExp;
@@ -95,6 +96,7 @@ function translate(text: string): string {
     const direct = lookup(core);
     if (direct !== null) out = direct;
     else if (core.includes(' · ')) out = core.split(' · ').map((part) => translate(part)).join(' · ');
+    else if (core.includes(', ') && core.split(', ').every((part) => DICT[part] !== undefined)) out = core.split(', ').map((part) => DICT[part]).join(', ');
     else if (/^\S+ \S/u.test(core) && !WORDY.test(core.split(' ')[0])) {
       // « 🛫 Décollage » : an emoji or a number before the phrase.
       const [head, ...rest] = core.split(' ');

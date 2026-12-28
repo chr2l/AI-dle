@@ -21,4 +21,10 @@ export * from './convenience';
 export * from './demo';
 export * from './profile';
 export * from './city';
-export * from './cityGame';
+export * from './fleet';
+export * from './data/decor';
+export * from './data/terrains';
+export {
+  buyPlot, cityBeauty, cityPaint, cityStars, extendRunway, lockReason, runwayLength, runwayUpgrade, STAR_ARRIVALS, STAR_VIP, terrainOf, cityFromFloors, cityPlace, cityPrice, cityRemove, cityRotate, ensureCity, floorBonus, gateCount, gatePrice, openGates, placeRoom, plotPrice, refund,
+  REMOVABLE, roomMultiplier, roomMultipliers, roomShop, unplacedFloors,
+} from './cityGame';

@@ -17,7 +17,7 @@ export function careerLines(state: GameState, now: number): CareerLine[] {
   const lines: CareerLine[] = [
     { icon: '📅', label: 'Jours d’exploitation', value: daysPlayed(state, now) },
     { icon: '🪙', label: 'Pièces gagnées', value: Math.floor(s.totalCoins), coins: true },
-    { icon: '🏗️', label: 'Étages construits', value: s.floorsBuilt },
+    { icon: '🏗️', label: 'Salles construites', value: s.floorsBuilt },
     { icon: '🏪', label: 'Magasins ouverts', value: s.shopsOpened },
     { icon: '📦', label: 'Réapprovisionnements', value: s.restocks },
     { icon: '🛫', label: 'Vols effectués', value: s.flightsSent },
@@ -28,7 +28,7 @@ export function careerLines(state: GameState, now: number): CareerLine[] {
     { icon: '🔬', label: 'Recherches terminées', value: s.researchDone },
     { icon: '🧬', label: 'Fusions', value: s.fusions },
     { icon: '🎁', label: 'Boîtes ouvertes', value: s.boxesOpened },
-    { icon: '🏢', label: 'Franchises', value: state.prestige.count },
+    { icon: '🏢', label: 'Nouveaux aéroports', value: state.prestige.count },
   ];
   // Keep the screen short: lines at zero only for the basics.
   return lines.filter((l, i) => i < 6 || l.value > 0);

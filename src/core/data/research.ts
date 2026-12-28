@@ -16,11 +16,11 @@ export interface DecoDef {
 }
 
 export const DECOS: DecoDef[] = [
-  { id: 'scene', name: 'Scène du hall', emoji: '🎸', countryId: 'melodia', desc: '+10 % arrivées de passagers', arrivalsPct: 0.1 },
+  { id: 'scene', name: 'Scène du terminal', emoji: '🎸', countryId: 'melodia', desc: '+10 % arrivées de passagers', arrivalsPct: 0.1 },
   { id: 'palmiers', name: 'Palmiers & hamacs', emoji: '🌴', countryId: 'tropicalia', desc: '+5 % revenus des magasins', shopIncomePct: 0.05 },
   { id: 'fontaine', name: 'Fontaine de chocolat', emoji: '🍫', countryId: 'gourmandie', desc: '+8 % revenus des magasins', shopIncomePct: 0.08 },
   { id: 'ecrans', name: 'Écrans géants', emoji: '📺', countryId: 'bitopia', desc: '+8 % prix des billets', ticketPct: 0.08 },
-  { id: 'sculpture', name: 'Sculpture de glace', emoji: '🧊', countryId: 'givrebourg', desc: '+20 places en salle d’embarquement', loungeCap: 20 },
+  { id: 'sculpture', name: 'Sculpture de glace', emoji: '🧊', countryId: 'givrebourg', desc: '+20 places au terminal', loungeCap: 20 },
   { id: 'carcasse', name: "Carcasse d'avion vintage", emoji: '🛩️', countryId: 'desolande', desc: '−30 % coût de réparation', repairPct: -0.3 },
   { id: 'montgolfiere', name: 'Montgolfière suspendue', emoji: '🎈', countryId: 'nuagelande', desc: '+5 % vitesse des vols', flightSpeedPct: 0.05 },
   { id: 'brasero', name: 'Brasero éternel', emoji: '🔥', countryId: 'infernia', desc: '+30 % chance de VIP', vipChancePct: 0.3 },

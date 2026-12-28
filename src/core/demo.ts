@@ -1,5 +1,6 @@
 // Demo airport for store screenshots and automatic UI captures (?demo=1):
 // a mid-game state built with the real engine actions, never saved.
+import { cityPaint, cityPlace } from './cityGame';
 import { CATEGORY_IDS } from './data/shops';
 import { destinationsFor } from './destinations';
 import { buildFloor, buyPlane, finishBuild, openShop, recruit, assignCrew, restock, sendFlight } from './engine';
@@ -27,6 +28,11 @@ export function demoState(now: number): GameState {
     if (m.ok) assignCrew(s, m.value.uid, s.planes[k % s.planes.length].uid);
   }
   s.discovered = [...new Set([...s.discovered, 'melodia', 'tropicalia'] as const)];
+  // A decorated corner: a Tropicalia quarter, a painted square and a monument.
+  for (const [kind, x, z] of [['decor_tropicalia', 9, 12], ['decor_tropicalia', 9, 13], ['decor_tropicalia', 9, 14], ['fontaine', 8, 4], ['parterre', 9, 7], ['parterre', 9, 8], ['decor_melodia', 9, 9]] as const)
+    cityPlace(s, { uid: 'new', kind, x, z, rot: 0 });
+  for (let x = 10; x <= 19; x++) cityPaint(s, x, 7, 'rouge');
+  s.parts = { disco: 7, toucan: 10 };
   s.lounge.passengers = 40;
   const dest = destinationsFor(s.seed, 'melodia', now)[0];
   if (dest) sendFlight(s, s.planes[1].uid, dest, now - 60_000);
