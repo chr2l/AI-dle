@@ -24,6 +24,8 @@ export const EN_CITY: Record<string, string> = {
   'Bâtir': 'Build',
   'Portes, décor…': 'Gates, decor…',
   'Tout améliorer': 'Upgrade all',
+  'Salle suivante': 'Next room',
+  '{n} à servir': '{n} waiting',
   '{n} possibles': '{n} available',
   '{n} améliorations faites ⬆️': '{n} upgrades done ⬆️',
   'Aucune amélioration abordable.': 'No affordable upgrade.',

@@ -1677,7 +1677,11 @@ export class App {
     html += button({ act: 'newRoom', label: '➕ Nouvelle salle', sub: `${fmt(G.roomCost(s))} 🪙 · ${dur(G.buildDuration(n + 1) * 1000)}`, kind: 'main', tuto: 'build', why: building ? 'Un chantier est déjà en cours.' : lack(s.coins, G.roomCost(s), 'pièces 🪙') });
     if (s.missionIndex >= 3 || s.level >= 2) html += button({ act: 'palette', args: [], label: '🔨 Bâtir', sub: 'Portes, décor…', small: true, tuto: 'palette' });
     const empty = G.emptyFloors(s).length;
-    if (empty >= 2) html += button({ act: 'restockAllAsk', label: '📦 Tout réapprovisionner', sub: `${empty} rayons vides`, small: true, why: s.level < G.RESTOCK_ALL_LEVEL ? `Se débloque au niveau ${G.RESTOCK_ALL_LEVEL}.` : false });
+    const all = empty >= 2 && s.level >= G.RESTOCK_ALL_LEVEL;
+    if (all) html += button({ act: 'restockAllAsk', label: '📦 Tout réapprovisionner', sub: `${empty} rayons vides`, small: true });
+    // Rooms that wait for the player, one after the other: no hunting for markers on a big land.
+    const todo = s.floors.map((_, i) => i).filter((i) => this.roomUid(i) && this.floorStatus(i, now).mark === 'need' && !(all && s.floors[i].shop));
+    if (todo.length) html += button({ act: 'select', args: [this.roomUid(todo[0])], label: '👉 Salle suivante', sub: `${todo.length} à servir`, small: true });
     const ups = s.level >= G.UPGRADE_ALL_LEVEL ? G.affordableUpgrades(s) : 0;
     if (ups >= 2) html += button({ act: 'upgradeAll', label: '⬆️ Tout améliorer', sub: `${ups} possibles`, small: true });
     if (open.has('labo')) {
